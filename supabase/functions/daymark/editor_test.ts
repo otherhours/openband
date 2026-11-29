@@ -1,0 +1,125 @@
+import {
+  currentDay,
+  frontPage,
+  groupStories,
+  isEditionDay,
+  personalPage,
+  publicationWindow,
+} from "./editor_rank.ts";
+import type { EditorialArticle } from "./editor_rank.ts";
+
+function equal(actual: unknown, expected: unknown) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(
+      `Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+    );
+  }
+}
+
+const article = (
+  id: number,
+  fields: Partial<EditorialArticle> = {},
+): EditorialArticle => ({
+  id,
+  title: "",
+  excerpt: "",
+  publisher: "Test",
+  domain: "example.com",
+  topic: "World",
+  image: "",
+  published: "2026-11-28T14:10:01+00:00",
+  resolved: 1,
+  priority: 3,
+  following: 0,
+  follow_name: null,
+  ...fields,
+});
+
+Deno.test("groups BBC and AP reports with differently worded headlines", () => {
+  const bbc = article(1, {
+    title:
+      "Afghanistan explosion kills 10 students and injures more than 100, official says",
+    excerpt: "Officials said the blast happened near an explosives depot.",
+    publisher: "BBC News",
+    domain: "bbc.co.uk",
+  });
+  const bbcAlias = article(2, { ...bbc, id: 2, domain: "bbc.com" });
+  const ap = article(3, {
+    title:
+      "An explosion at a school in eastern Afghanistan kills 10, wounds 110",
+    excerpt: "Officials described a blast near a school.",
+    publisher: "Associated Press",
+    domain: "apnews.com",
+  });
+  const other = article(4, {
+    title: "An observatory measures light from a nearby planet",
+    topic: "Science",
+  });
+  const key = (domain: string) => domain.startsWith("bbc.") ? "bbc" : domain;
+  const front = frontPage(
+    [bbc, bbcAlias, ap, other],
+    Date.parse(bbc.published),
+    key,
+  );
+  equal(front[0].coverage.map(({ id }) => id), [1, 3]);
+  equal(front.length, 2);
+});
+
+Deno.test("an old headline does not group into a different event date", () => {
+  const headline = "An observatory measures light from a nearby planet";
+  const first = article(1, {
+    title: headline,
+    published: "2026-11-26T10:00:00+00:00",
+  });
+  const second = article(2, {
+    title: headline,
+    published: "2026-11-28T10:00:00+00:00",
+  });
+  equal(groupStories([first, second]).length, 2);
+});
+
+Deno.test("For You respects follows, existing headlines and article feedback", () => {
+  const articles = [
+    article(1, { topic: "Science" }),
+    article(2, { topic: "Technology", following: 1, follow_name: "Tech Desk" }),
+    article(3, { topic: "Science" }),
+    article(4, { topic: "World" }),
+  ];
+  const shown = new Set(["1"]);
+  const follows = new Set(["Science"]);
+  const cutoff = Date.parse(articles[0].published);
+  const feedback = [{
+    ...articles[2],
+    value: -1,
+    rated: articles[2].published,
+  }];
+  equal(personalPage(articles, shown, follows, feedback, cutoff), [
+    { articleId: 2, reason: "You follow Tech Desk" },
+  ]);
+  equal(
+    personalPage(articles, shown, follows, [], cutoff).map(({ articleId }) =>
+      articleId
+    ),
+    [2, 3],
+  );
+});
+
+Deno.test("edition cutoff uses the selected local date across daylight saving", () => {
+  const zone = "America/New_York";
+  const recent = new Date("2026-11-02T04:59:59.500Z");
+  equal(currentDay(zone, recent), "2026-11-01");
+  equal(
+    publicationWindow("2026-11-01", recent, zone).before.toISOString(),
+    "2026-11-02T05:00:00.000Z",
+  );
+  const now = new Date("2026-11-03T22:44:00Z");
+  equal(
+    publicationWindow("2026-11-01", now, zone).cutoff,
+    Date.parse("2026-11-02T05:00:00Z"),
+  );
+  equal(
+    publicationWindow("2026-03-08", now, zone).cutoff,
+    Date.parse("2026-03-09T04:00:00Z"),
+  );
+  equal(isEditionDay("2026-02-30"), false);
+});

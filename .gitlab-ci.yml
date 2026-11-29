@@ -1,0 +1,63 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+stages: [verify]
+
+default:
+  tags: [saas-linux-small-amd64]
+  interruptible: true
+  timeout: 12 minutes
+
+scan-secrets:
+  stage: verify
+  image:
+    name: ghcr.io/gitleaks/gitleaks:v8.30.1
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - gitleaks dir --redact --no-banner .
+    - gitleaks git --redact --no-banner --log-opts="HEAD" .
+
+scan-code:
+  stage: verify
+  image:
+    name: semgrep/semgrep:1.180.0
+    entrypoint: [""]
+  script:
+    - >-
+      semgrep scan
+      --config r/javascript.browser.security.open-redirect.js-open-redirect
+      --config r/javascript.browser.security.raw-html-concat.raw-html-concat
+      --config r/javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration
+      --config r/javascript.lang.security.detect-eval-with-expression.detect-eval-with-expression
+      --config r/javascript.deno.security.audit.deno-dangerous-run.deno-dangerous-run
+      --config r/javascript.lang.security.audit.code-string-concat.code-string-concat
+      --config r/javascript.node-crypto.security.aead-no-final.aead-no-final
+      --config r/javascript.node-crypto.security.gcm-no-tag-length.gcm-no-tag-length
+      --metrics off --disable-version-check --error --strict
+      web functions supabase/functions scripts
+
+verify-edge:
+  stage: verify
+  image:
+    name: denoland/deno:2.9.8
+    entrypoint: [""]
+  script:
+    - deno check --lock=deno.lock --frozen supabase/functions/daymark/index.ts
+    - deno test --lock=deno.lock --frozen --allow-env
+    - deno audit --lock=deno.lock --level=high
+
+build-pages:
+  stage: verify
+  image: node:24-bookworm
+  script:
+    - npm --prefix scripts/ci audit --audit-level=high
+    - node --check web/app.js
+    - node scripts/build-pages.mjs
+    - node scripts/ci/check-bundle.mjs
+  artifacts:
+    paths: [dist/]
+    expire_in: 1 day

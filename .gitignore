@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/
+node_modules/
+supabase/.temp/
+.DS_Store
+dist/
+/*-upload.zip

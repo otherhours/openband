@@ -1,0 +1,5 @@
+{
+  "name": "daymark-pages-release",
+  "private": true,
+  "dependencies": { "wrangler": "4.158.0" }
+}
