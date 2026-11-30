@@ -721,7 +721,22 @@ async function render(options = {}) {
     if (articleId) recordOpened(params);
     main.innerHTML = html;
     const heading = main.querySelector('h1');
-    if (articleId) showPerspective(articles.get(articleId), main.querySelector('[data-reader-content]'));
+    if (articleId) {
+      const article = articles.get(articleId);
+      const content = main.querySelector('[data-reader-content]');
+      if (article.preview && article.resolved && content) {
+        const canonical = httpURL(article.url);
+        for (const anchor of content.querySelectorAll('a[href]')) {
+          const target = httpURL(anchor.href);
+          if (canonical && target?.origin === canonical.origin &&
+              target.pathname.replace(/\/$/, '') === canonical.pathname.replace(/\/$/, '') &&
+              /^(?:read (?:the )?(?:full (?:article|story|review)|more|the rest)|continue reading)[\s…».→]*$/i.test(anchor.textContent.trim())) {
+            anchor.remove();
+          }
+        }
+      }
+      showPerspective(article, content);
+    }
     document.title = heading ? `${heading.textContent} · Openband` : 'Openband';
     arrangeAstronomyPicture(main.querySelector('[data-astronomy] .article-body'));
     for (const image of main.querySelectorAll('figure img')) {
