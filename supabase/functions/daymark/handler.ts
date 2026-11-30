@@ -255,7 +255,7 @@ async function archive(article: Article, start: boolean) {
 async function readArticle(
   article: Awaited<ReturnType<typeof requiredArticle>>,
 ) {
-  if (article.body) {
+  if (article.body && !article.preview) {
     return { status: "ready", source: "feed", html: article.body };
   }
   if (!article.resolved) return { status: "excerpt", reason: "unavailable" };
@@ -342,6 +342,10 @@ async function postData(
       return [{ rating: data.value }];
     }
     throw new RequestError(400, "Choose an article setting.");
+  }
+  if (path === "/api/preferences/deals" && typeof data.fewer === "boolean") {
+    await store.fewerDeals(data.fewer);
+    return [{ fewer: data.fewer }];
   }
   const feedAction = path.match(/^\/api\/feeds\/(\d+)$/);
   if (feedAction) {

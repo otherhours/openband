@@ -48,6 +48,30 @@ const CHROME_TAGS = new Set([
   "dialog",
 ]);
 
+export function feedPreview(html: string, canonical: string): boolean {
+  if (!html || !/read|continu/i.test(html)) return false;
+  const links = DomUtils.getElementsByTagName(
+    "a",
+    parseDocument(html).children,
+  );
+  return links.slice(-5).some((link) => {
+    const label = DomUtils.textContent(link).trim();
+    if (
+      !/^(?:read (?:the )?(?:full (?:article|story|review)|more|the rest)|continue reading)[\s…».→]*$/i
+        .test(label)
+    ) return false;
+    try {
+      const target = new URL(link.attribs.href, canonical);
+      const source = new URL(canonical);
+      return source.origin === target.origin &&
+        source.pathname.replace(/\/$/, "") ===
+          target.pathname.replace(/\/$/, "");
+    } catch {
+      return false;
+    }
+  });
+}
+
 function visible(element: Tag): boolean {
   const { attribs } = element;
   return !("hidden" in attribs) && !("inert" in attribs) &&

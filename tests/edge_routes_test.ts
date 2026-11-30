@@ -203,6 +203,8 @@ Deno.test("The private reader returns embedded feed text to the signed-in owner"
       return Promise.resolve({
         ...readerArticle,
         full_text: true,
+        preview: false,
+        shopping_deal: false,
         body: "<p>The full publisher feed text.</p>",
       });
     };
@@ -238,7 +240,13 @@ Deno.test("Opening a listed publisher uses the cached archive outcome and leaves
     const initialClaim = store.claimJob;
     const initialJob = store.job;
     store.article = () =>
-      Promise.resolve({ ...readerArticle, paywalled: true, body: "" });
+      Promise.resolve({
+        ...readerArticle,
+        preview: false,
+        shopping_deal: false,
+        paywalled: true,
+        body: "",
+      });
     store.claimJob = (key) => {
       assert(key === "archive:42");
       return Promise.resolve(null);

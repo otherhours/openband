@@ -317,7 +317,7 @@ select option { color: var(--text); background: var(--inset); }
   .tuner-buttons { gap: 4px; }
   .tuner-buttons button { width: 31px; height: 31px; }
   .lineup-heading { flex-wrap: wrap; }
-  .lineup-tools .read-count { display: none; }
+  .lineup-tools { flex-wrap: wrap; justify-content: flex-end; }
   .lineup-heading h2 { font-size: 1.5rem; }
   .lineup-row { grid-template-columns: 29px minmax(0,1fr) auto; gap: 8px; padding: 13px 0; }
   .lineup-number { width: 28px; font-size: .79rem; }
@@ -335,3 +335,8 @@ select option { color: var(--text); background: var(--inset); }
   .sign-in-art { min-height: 150px; background-position: 50% 38%; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
+
+.edition-decisions, .review-perspective { margin-block: 1.25rem; }
+.edition-decisions { display: flex; gap: .75rem; align-items: center; }
+.review-perspective { border-inline-start: 2px solid currentColor; padding-inline-start: 1rem; }
+.review-perspective blockquote { margin: .5rem 0; }

@@ -39,13 +39,14 @@ export async function publish(
       if (!articles.length) return "empty";
 
       const cutoffStamp = timestamp(new Date(cutoff));
-      const [followed, feedback] = await Promise.all([
+      const [followed, feedback, [preference]] = await Promise.all([
         sql<{ topic: string }[]>`select topic from daymark.topic_follow`,
         sql<EditorialFeedback[]>`
         select f.article_id as id, a.domain, a.topic, f.value, f.rated
         from daymark.feedback f join daymark.article a on a.id = f.article_id
         where f.rated <= ${cutoffStamp}
       `,
+        sql`select fewer_deals from daymark.reader_preference`,
       ]);
 
       const front = frontPage(articles, cutoff, publisherKey);
@@ -58,6 +59,7 @@ export async function publish(
         new Set(followed.map(({ topic }) => topic)),
         feedback,
         cutoff,
+        preference?.fewer_deals === true,
       );
       await sql`insert into daymark.edition (day, created) values (${day}, ${
         timestamp(now)

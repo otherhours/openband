@@ -215,6 +215,30 @@ try {
   if (historyLog && typeof historyLog === 'object' && !Array.isArray(historyLog)) readingLog = historyLog;
 } catch { /* The session still tracks opened stories in memory. */ }
 
+let decisions = {};
+try { decisions = JSON.parse(localStorage.getItem('openband.decisions.v1')) || {}; } catch { /* Use memory. */ }
+function editionKey(day, personal) { return day + (personal ? '/for-you' : '/edition'); }
+function currentItem(button) {
+  const params = pageParams();
+  if (params.article && params.date && (params.story || params.view === 'for-you')) {
+    return { key: editionKey(params.date, params.view === 'for-you'), id: params.view === 'for-you' ? params.article : params.story };
+  }
+  if (main.querySelector('.lineup') && dial) {
+    const index = button.closest('[data-lineup]')?.dataset.lineup ?? dial.selected;
+    return { key: dial.key, id: dial.items[index].id };
+  }
+}
+function decide(item, value) {
+  if (!item) return;
+  try {
+    const latest = localStorage.getItem('openband.decisions.v1');
+    if (latest) decisions = JSON.parse(latest) || {};
+  } catch { /* Use the current in-memory decisions. */ }
+  const log = decisions[item.key] ??= {};
+  if (value) log[item.id] = value;
+  else delete log[item.id];
+  try { localStorage.setItem('openband.decisions.v1', JSON.stringify(decisions)); } catch { /* Use memory. */ }
+}
 function recordOpened(params) {
   const id = params.view === 'for-you' ? params.article : params.story;
   if (!params.date || !id) return;
@@ -282,14 +306,16 @@ function tuner() {
 
 function lineupRow(item, index) {
   const opened = dial.opened.has(String(item.id));
+  const decision = decisions[dial.key]?.[item.id];
   return `<article class="lineup-row${index === dial.selected ? ' tuned' : ''}" data-lineup="${index}">
     <button class="lineup-number" data-action="tune-row" data-position="${index}" aria-label="Tune to ${escape(item.title)}" aria-pressed="${index === dial.selected}"><span>${channelNumber(index)}</span>${glyph('wave')}</button>
-    <div class="lineup-story"><div class="lineup-meta">${topicTag(item.topic)}<span class="meta-sep">/</span><span>${escape(item.lead?.publisher || item.credit)}</span>${opened ? '<span class="opened">Opened</span>' : ''}</div>
+    <div class="lineup-story"><div class="lineup-meta">${topicTag(item.topic)}<span class="meta-sep">/</span><span>${escape(item.lead?.publisher || item.credit)}</span>${decision || opened ? `<span class="opened">${escape(decision || 'Opened')}</span>` : ''}</div>
       <h3>${link(escape(item.title), item.href, '', true, `lineup-${item.id}`)}</h3>
       ${item.reason ? `<p class="reason">${escape(item.reason)}</p>` : ''}
     </div>
     <div class="lineup-actions">${item.coverageHref ? link(glyph('layers') + ' ' + plural(item.sourceCount, 'source'), item.coverageHref, 'source-count', true) : ''}
       ${item.lead ? bookmark(item.lead) : ''}
+      <button class="quiet-button" data-action="decide" data-value="${decision ? '' : 'Passed'}">${decision ? 'Undo' : 'Pass'}</button>
       ${dial.personal ? `<details class="options-menu"><summary aria-label="Recommendation feedback">•••</summary><div class="menu-panel" data-controls>${feedbackButtons(item.lead)}</div></details>` : ''}
     </div>
   </article>`;
@@ -300,7 +326,8 @@ function tune(position) {
   const { items } = dial;
   dial.selected = (position + items.length) % items.length;
   history.replaceState({ ...history.state, tunedId: items[dial.selected].id }, '');
-  document.querySelector('#tuned-story').innerHTML = tunedStory();
+  const receiver = document.querySelector('#tuned-story');
+  if (receiver) receiver.innerHTML = tunedStory();
   document.querySelectorAll('[data-lineup]').forEach((row, i) => {
     row.classList.toggle('tuned', i === dial.selected);
     row.querySelector('.lineup-number').setAttribute('aria-pressed', String(i === dial.selected));
@@ -316,8 +343,9 @@ function tune(position) {
 function seekStory() {
   if (!dial || dial.items.length < 2) return;
   const indices = dial.items.map((_, index) => index);
-  const unread = indices.filter(index => !dial.opened.has(String(dial.items[index].id)));
-  const pool = unread.length ? unread : indices;
+  const unread = indices.filter(index => !decisions[dial.key]?.[dial.items[index].id]);
+  if (!unread.length) return;
+  const pool = unread;
   const choices = pool.length > 1 ? pool.filter(index => index !== dial.selected) : pool;
   tune(choices[Math.floor(Math.random() * choices.length)]);
 }
@@ -341,18 +369,19 @@ function editionPage(data, params) {
   for (const item of items) if (item.lead) remember(item.lead);
   const key = day + (personal ? '/for-you' : '/edition');
   const opened = new Set(Array.isArray(readingLog[key]) ? readingLog[key] : []);
-  dial = { personal, opened, items, selected: Math.max(0, items.findIndex((item) => item.id === history.state?.tunedId)) };
-  const openedCount = items.filter((item) => opened.has(String(item.id))).length;
+  dial = { key, personal, opened, items, selected: Math.max(0, items.findIndex((item) => item.id === history.state?.tunedId)) };
+  const handled = items.filter(item => decisions[key]?.[item.id]).length;
   const header = `<header class="issue-header"><div><div class="kicker"><span class="signal-bars" aria-hidden="true"></span>${personal ? 'Personal edition' : 'Morning edition'}</div><h1>${title}</h1></div>
     ${dateBar(data, day)}</header><div class="edition-progress" id="edition-progress" role="status" hidden></div>`;
   if (!edition) return header + empty('Off the air', day === data.today ? 'Refresh your feeds to publish today’s edition.' : 'Choose another date to browse a published edition.',
     day === data.today ? '<button type="button" class="primary" data-action="refresh">Refresh feeds</button>' : '');
   if (!items.length) return header + empty(personal ? 'Find your frequency' : 'No stories in this edition', personal ? 'Follow topics or sources to shape your next personal edition.' : 'Choose another edition from the date menu.',
     personal ? link('Explore sources', locationFor({ page: 'sources' }), 'primary') : '');
-  return header + `<section class="receiver" aria-label="Story receiver"><div id="tuned-story" class="tuned-story" aria-live="polite" aria-atomic="true">${tunedStory()}</div>${tuner()}</section>
+  const finished = handled === items.length;
+  return header + (finished ? '<section class="empty"><h2>You’re caught up.</h2><p>You’ve finished this lineup.</p></section>' : `<section class="receiver" aria-label="Story receiver"><div id="tuned-story" class="tuned-story" aria-live="polite" aria-atomic="true">${tunedStory()}</div>${tuner()}</section>`) + `
     <section class="lineup" aria-label="${personal ? 'For You' : 'Edition lineup'}"><header class="lineup-heading">
       <div><h2>The lineup</h2><span class="lineup-total">${channelNumber(items.length - 1)}</span></div>
-      <div class="lineup-tools"><span class="read-count">${openedCount} / ${items.length} opened</span>${items.length > 1 ? `<button class="action-button" data-action="seek">${glyph('shuffle')} ${openedCount === items.length ? 'Shuffle stories' : 'Seek unread'}</button>` : ''}</div>
+      <div class="lineup-tools"><span class="read-count">${`${handled} / ${items.length} finished`}</span>${items.length > 1 && handled < items.length ? `<button class="action-button" data-action="seek">${glyph('shuffle')} Seek next</button>` : ''}</div>
     </header>${items.map(lineupRow).join('')}
     ${personal ? link('Edit your interests', locationFor({ page: 'sources' }), 'subtle-link') : ''}</section>`;
 }
@@ -406,7 +435,9 @@ function readerContent(article, result) {
   else if (Object.hasOwn(fallbacks, result.reason)) label = fallbacks[result.reason];
   const sourceLink = result && result.status !== 'pending'
     ? external(article.resolved ? `Read at ${escape(article.publisher)}` : 'Read at source', article.url, 'continue-link') : '';
-  return { label, sourceLink, body: readerExcerpt(article) };
+  if (article.preview && !result) label = `Preview from ${article.publisher}`;
+  const body = article.preview ? `<div class="article-body">${article.body}</div>` : readerExcerpt(article);
+  return { label, sourceLink, body };
 }
 
 function readerBlock(article) {
@@ -415,11 +446,34 @@ function readerBlock(article) {
   return `<div class="reader-block" data-reader="${article.id}">
     <div class="reader-view">
       <p class="reader-state${article.full_text ? ' sr-only' : ''}" data-reader-status role="status">${escape(content.label)}</p>
-      <div data-reader-content${article.full_text ? '' : ' aria-busy="true"'}>${content.body}</div>
+      <div data-reader-content${article.full_text || article.preview ? '' : ' aria-busy="true"'}>${content.body}</div>
     </div>
+    ${article.preview && article.resolved ? `<button class="action-button" data-action="continue-reader" data-id="${article.id}">Continue reading in Openband</button>` : ''}
     <div data-reading-options>${readerActions(article)}</div>
-    <div class="reader-feedback" data-controls><span>More stories like this?</span>${feedbackButtons(article)}</div>
+    <div class="reader-feedback" data-controls><span>More stories like this?</span>${feedbackButtons(article)}
+      ${article.shopping_deal ? '<button class="quiet-button" data-action="fewer-deals">Fewer deals</button>' : ''}</div>
   </div>`;
+}
+
+// Only quote an explicit first-person account from the displayed review.
+function showPerspective(article, content) {
+  if (!content || !/\b(review|hands.on|tested|impressions)\b/i.test(article.title)) return;
+  content.parentElement.querySelector('.review-perspective')?.remove();
+  const body = content.querySelector('.article-body');
+  if (!body) return;
+  const observations = /\b(?:I|we) (?:noticed|found|tested|tried|used|preferred|measured|spent|wore|played)\b/i;
+  const sentences = [...body.querySelectorAll('p')].filter(p => !p.closest('blockquote'))
+    .flatMap(p => p.textContent.trim().match(/[^.!?]+[.!?](?=\s|$)/g) || []);
+  const quote = sentences.map(s => s.trim()).find(s => observations.test(s) &&
+    !/["“”]/.test(s) && s.length >= 35 && s.split(/\s+/).length <= 25);
+  if (!quote) return;
+  const aside = document.createElement('aside');
+  aside.className = 'review-perspective';
+  aside.innerHTML = `<span class="eyebrow">From the review</span><blockquote>${escape(quote)}</blockquote>${external(escape(article.publisher), article.url)}`;
+  const discussion = [...body.querySelectorAll('a[href]')].find(a =>
+    /^(?:comments|discussion|join the discussion)$/i.test(a.textContent.trim()) && a.href !== article.url);
+  if (discussion) aside.insertAdjacentHTML('beforeend', ' · ' + external('Discussion', discussion.href));
+  content.before(aside);
 }
 
 function storyIntro(story) {
@@ -549,6 +603,7 @@ function articlePage(article, params, edition) {
       </div>
     </header>
     ${readerBlock(article)}
+    ${position >= 0 ? '<div class="edition-decisions"><button class="action-button" data-action="decide" data-value="Read">Mark read</button><button class="quiet-button" data-action="decide" data-value="Passed">Pass</button></div>' : ''}
     ${story?.coverage.length > 1 ? `<aside class="related-coverage" aria-label="Compare sources">
       <h2>Compare sources</h2>
       <ul>${story.coverage.filter((candidate) => candidate.id !== article.id).map((candidate) => `<li>
@@ -575,6 +630,7 @@ function sourcesPage(settings) {
   return `<div class="management-page">
     <header class="management-header"><div class="kicker">${glyph('sliders')} Sources &amp; interests</div><h1>Signal <em>room.</em></h1><p>Choose the feeds and topics that shape your personal edition.</p></header>
     <section class="preferences-section" aria-labelledby="follow-topics">
+      <label class="switch-label"><input type="checkbox" id="fewer-deals"${settings.fewer_deals ? ' checked' : ''}> Fewer shopping deals in For You</label>
       <h2 id="follow-topics">Follow topics</h2>
       <div class="topic-list">${topics.map((topic) => `<button class="topic-chip" type="button" aria-pressed="${following.includes(topic)}" data-action="topic" data-topic="${escape(topic)}">${escape(topic)}</button>`).join('')}</div>
     </section>
@@ -651,7 +707,7 @@ async function render(options = {}) {
         (params.story || params.view === 'for-you') && params.date ? get(editionPath).catch(() => null) : null,
       ]);
       html = readerLayout(articlePage(article, params, issue?.edition), issue?.edition, params);
-      if (!article.full_text) inlineArticle = article;
+      if (!article.full_text && !article.preview) inlineArticle = article;
     } else if (params.page === 'saved') {
       html = savedPage(await get('saved'));
     } else if (params.page === 'sources') {
@@ -665,6 +721,22 @@ async function render(options = {}) {
     if (articleId) recordOpened(params);
     main.innerHTML = html;
     const heading = main.querySelector('h1');
+    if (articleId) {
+      const article = articles.get(articleId);
+      const content = main.querySelector('[data-reader-content]');
+      if (article.preview && article.resolved && content) {
+        const canonical = httpURL(article.url);
+        for (const anchor of content.querySelectorAll('a[href]')) {
+          const target = httpURL(anchor.href);
+          if (canonical && target?.origin === canonical.origin &&
+              target.pathname.replace(/\/$/, '') === canonical.pathname.replace(/\/$/, '') &&
+              /^(?:read (?:the )?(?:full (?:article|story|review)|more|the rest)|continue reading)[\s…».→]*$/i.test(anchor.textContent.trim())) {
+            anchor.remove();
+          }
+        }
+      }
+      showPerspective(article, content);
+    }
     document.title = heading ? `${heading.textContent} · Openband` : 'Openband';
     arrangeAstronomyPicture(main.querySelector('[data-astronomy] .article-body'));
     for (const image of main.querySelectorAll('figure img')) {
@@ -755,6 +827,8 @@ async function loadArticleReader(article, token) {
   output.innerHTML = content.body;
   if (astronomyPicture(article)) arrangeAstronomyPicture(output.querySelector('.article-body'));
   output.removeAttribute('aria-busy');
+  if (result?.status === 'ready') view.parentElement.querySelector('[data-action="continue-reader"]')?.remove();
+  showPerspective(article, output);
   if (httpURL(result?.archive_url)) {
     const existing = archiveStates.get(article.id);
     if (existing?.status !== 'found' || existing.url !== result.archive_url) {
@@ -850,13 +924,16 @@ async function findArchive(article) {
   renderArchive(article);
 }
 
-async function updateArticle(article, action) {
+async function updateArticle(article, action, button) {
+  const item = currentItem(button);
   if (article.busy) return;
   article.busy = true;
   try {
     if (action === 'save') {
       const { saved } = await api(`articles/${article.id}/save`, { value: !article.saved });
       article.saved = saved;
+      if (saved || decisions[item?.key]?.[item?.id] === 'Saved') decide(item, saved ? 'Saved' : '');
+      if (item && main.querySelector('.lineup')) { await render(); return; }
       notify(saved ? 'Saved for later.' : 'Removed from saved articles.');
       const params = pageParams();
       if (params.page === 'saved' && !params.article) {
@@ -930,6 +1007,25 @@ document.addEventListener('click', async (event) => {
   if (!button || button.disabled) return;
   const action = button.dataset.action;
   try {
+    if (action === 'continue-reader') {
+      button.disabled = true;
+      button.textContent = 'Loading article…';
+      await loadArticleReader(articles.get(Number(button.dataset.id)), renderToken);
+      if (button.isConnected) { button.disabled = false; button.textContent = 'Retry full article'; }
+      return;
+    }
+    if (action === 'fewer-deals') {
+      await api('preferences/deals', { fewer: true });
+      notify('Fewer shopping deals in future editions.');
+      return;
+    }
+    if (action === 'decide') {
+      const item = currentItem(button);
+      decide(item, button.dataset.value);
+      const params = pageParams();
+      if (params.article) return nav(locationFor({ date: params.date, view: params.view === 'for-you' ? 'for-you' : '' }));
+      return render();
+    }
     if (action === 'seek' || action === 'tune-row') {
       if (action === 'seek') seekStory();
       else tune(Number(button.dataset.position));
@@ -984,7 +1080,7 @@ document.addEventListener('click', async (event) => {
     }
     const article = articles.get(Number(button.dataset.id));
     if (article && action === 'archive') return await findArchive(article);
-    if (article) await updateArticle(article, action);
+    if (article) await updateArticle(article, action, button);
   } catch (error) {
     notify(error.message);
   } finally {
@@ -998,6 +1094,13 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', async (event) => {
   const input = event.target;
+  if (input.id === 'fewer-deals') {
+    input.disabled = true;
+    try { await api('preferences/deals', { fewer: input.checked }); }
+    catch (error) { input.checked = !input.checked; notify(error.message); }
+    finally { input.disabled = false; }
+    return;
+  }
   if (input.id === 'reader-jump') return nav(input.value, true);
   if (input.id === 'edition-select') return nav(locationFor({ date: input.value, view: pageParams().view }));
   if (input.dataset.feed) {

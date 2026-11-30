@@ -123,3 +123,29 @@ Deno.test("edition cutoff uses the selected local date across daylight saving", 
   );
   equal(isEditionDay("2026-02-30"), false);
 });
+
+Deno.test("discovery reserves one slot and shopping preferences preserve other technology", () => {
+  const pool = Array.from({ length: 6 }, (_, i) =>
+    article(i + 1, {
+      title: i === 0 ? "The best holiday deals" : "Hardware review " + i,
+      topic: "Technology",
+      domain: "publisher" + i,
+    }));
+  pool.push(
+    article(7, {
+      title: "A botanical field notebook",
+      topic: "Science",
+      domain: "garden.example",
+    }),
+  );
+  const picks = personalPage(
+    pool,
+    new Set(),
+    new Set(["Technology"]),
+    [],
+    Date.parse(pool[0].published),
+    true,
+  );
+  equal(picks.map((p) => p.articleId), [2, 3, 4, 5, 7]);
+  equal(picks[4].reason, "Discovery from Test");
+});

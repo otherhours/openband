@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type publicFetch } from "./feeds.ts";
-import { readPublicArticle } from "./reader.ts";
+import { feedPreview, readPublicArticle } from "./reader.ts";
 
 const PUBLISHER = "https://gazette.example/story/docks";
 const ARCHIVE = "https://web.archive.org/web/20260101121212/" + PUBLISHER;
@@ -198,5 +198,22 @@ Deno.test("only assigns the publisher base to a short capture when the original 
   assert.match(
     publisherBase ?? "",
     /href="https:\/\/gazette\.example\/story\/notice"/,
+  );
+});
+
+Deno.test("a continuation to the same article distinguishes teasers from full reviews", () => {
+  assert.ok(
+    feedPreview(
+      '<p>Opening.</p><a href="/story/docks?utm_medium=rss">Read full article</a><a href="#comments">Comments</a>',
+      PUBLISHER,
+    ),
+  );
+  assert.equal(
+    feedPreview('<a href="/a-different-story">Read more</a>', PUBLISHER),
+    false,
+  );
+  assert.equal(
+    feedPreview("<p>We read the full article.</p>", PUBLISHER),
+    false,
   );
 });
