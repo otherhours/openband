@@ -52,10 +52,10 @@ Import the repository into Cloudflare Pages with the root set to this directory
 and the output directory set to `web`, or deploy from here using Wrangler.
 
 ```sh
-npx wrangler pages project create daymark
-npx wrangler pages secret put SUPABASE_URL --project-name daymark
-npx wrangler pages secret put DAYMARK_PROXY_SECRET --project-name daymark
-npx wrangler pages deploy web --project-name daymark
+npx wrangler pages project create openband
+npx wrangler pages secret put SUPABASE_URL --project-name openband
+npx wrangler pages secret put DAYMARK_PROXY_SECRET --project-name openband
+npx wrangler pages deploy web --project-name openband
 ```
 
 Set `SUPABASE_URL` to `https://PROJECT_REF.supabase.co` and set the same
