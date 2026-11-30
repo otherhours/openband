@@ -700,14 +700,14 @@ async function render(options = {}) {
   const editionPath = `edition${params.date ? `?${new URLSearchParams({ date: params.date })}` : ''}`;
   try {
     let html;
-    let inlineArticle;
+    let displayedArticle;
     if (articleId) {
       const [article, issue] = await Promise.all([
         get(`articles/${articleId}`),
         (params.story || params.view === 'for-you') && params.date ? get(editionPath).catch(() => null) : null,
       ]);
       html = readerLayout(articlePage(article, params, issue?.edition), issue?.edition, params);
-      if (!article.full_text && !article.preview) inlineArticle = article;
+      displayedArticle = article;
     } else if (params.page === 'saved') {
       html = savedPage(await get('saved'));
     } else if (params.page === 'sources') {
@@ -721,8 +721,8 @@ async function render(options = {}) {
     if (articleId) recordOpened(params);
     main.innerHTML = html;
     const heading = main.querySelector('h1');
-    if (articleId) {
-      const article = articles.get(articleId);
+    if (displayedArticle) {
+      const article = displayedArticle;
       const content = main.querySelector('[data-reader-content]');
       if (article.preview && article.resolved && content) {
         const canonical = httpURL(article.url);
@@ -766,7 +766,7 @@ async function render(options = {}) {
       if (refreshPromise) refreshDisplay('Checking feeds…');
       else if (!options.noRefreshCheck) checkRefresh();
     }
-    if (inlineArticle) loadArticleReader(inlineArticle, token);
+    if (displayedArticle && !displayedArticle.full_text && !displayedArticle.preview) loadArticleReader(displayedArticle, token);
   } catch (error) {
     if (token !== renderToken) return;
     const message = controller.signal.aborted ? 'The request took too long.' : error.message;
