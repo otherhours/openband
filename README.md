@@ -23,7 +23,8 @@ Existing installations use the original `daymark` service names and `DAYMARK_*` 
    the schema first. The migration creates Openband-specific tables, policies and
    the initial list of feeds, interests, and archive publishers. Then apply
    `supabase/migrations/20261129145306_expand_daymark_feed_defaults.sql` to add
-   the expanded feed list.
+   the expanded feed list. Apply `supabase/migrations/20261130094436_reader_preference.sql`
+   before deploying the Edge Function to enable the shopping-deal preference.
 2. Enable login and set a generated password for the dedicated `daymark_app`
    database role created by the migration. Use the project's transaction pooler URL with
    that role and TLS for `DAYMARK_DATABASE_URL`. A pooler username ends in

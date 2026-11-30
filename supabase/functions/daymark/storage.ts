@@ -1,3 +1,5 @@
+import { feedPreview } from "./reader.ts";
+import { isShoppingDeal } from "./editor_rank.ts";
 import postgres from "npm:postgres@3.4.9";
 
 import { type ArticleInput, timestamp } from "./feeds.ts";
@@ -243,7 +245,7 @@ export const store = {
 
   async preferences() {
     const sql = database();
-    const [feeds, topics, paywalls] = await Promise.all([
+    const [feeds, topics, paywalls, [preference]] = await Promise.all([
       sql`
         SELECT id, name, url, topic, enabled, following, last_checked, last_error
         FROM daymark.feed ORDER BY id
@@ -254,9 +256,11 @@ export const store = {
       sql<
         { domain: string }[]
       >`SELECT domain FROM daymark.paywall ORDER BY domain`,
+      sql`SELECT fewer_deals FROM daymark.reader_preference`,
     ]);
     return {
       feeds,
+      fewer_deals: preference?.fewer_deals === true,
       topics: TOPICS,
       following: topics.map(({ topic }) => topic),
       paywalls: paywalls.map(({ domain }) => domain),
@@ -283,7 +287,17 @@ export const store = {
       WHERE a.id = ${id}
     `;
     if (!article) throw new StorageError(404, "Article not found.");
-    return article;
+    const preview = feedPreview(article.body, article.url);
+    return {
+      ...article,
+      preview,
+      full_text: article.full_text && !preview,
+      shopping_deal: isShoppingDeal(article.title),
+    };
+  },
+
+  async fewerDeals(value: boolean) {
+    await database()`UPDATE daymark.reader_preference SET fewer_deals = ${value} WHERE singleton`;
   },
 
   async save(id: number, value: boolean) {

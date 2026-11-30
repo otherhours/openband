@@ -301,12 +301,18 @@ export function frontPage(
   return selected;
 }
 
+export function isShoppingDeal(title: string): boolean {
+  return /\b(?:best .{0,45}deals|(?:black friday|cyber monday) (?:deals|sales|discounts)|on sale|lowest price|deal of the day|\d+% off)\b/i
+    .test(title);
+}
+
 export function personalPage(
   articles: EditorialArticle[],
   shown: Set<string>,
   followedTopics: Set<string>,
   feedback: EditorialFeedback[],
   cutoff: number,
+  fewerDeals = false,
 ): { articleId: EditorialArticle["id"]; reason: string }[] {
   const sourceSignal = new Map<string, number>();
   const topicSignal = new Map<string, number>();
@@ -330,7 +336,7 @@ export function personalPage(
     const id = String(article.id);
     const followsTopic = followedTopics.has(article.topic);
     if (
-      shown.has(id) || muted.has(id) || !(article.following || followsTopic)
+      shown.has(id) || muted.has(id)
     ) continue;
     const age = Math.max(0, (cutoff - Date.parse(article.published)) / HOUR);
     const publisher = sourceSignal.get(article.domain) ?? 0;
@@ -341,21 +347,45 @@ export function personalPage(
     const reason = article.following
       ? `You follow ${article.follow_name ?? article.publisher}`
       : `You follow ${article.topic}`;
-    candidates.push({ article, score, reason });
+    const discovery = !article.following && !followsTopic;
+    const deal = isShoppingDeal(article.title);
+    if (discovery && (!article.title.trim() || !article.resolved || deal)) {
+      continue;
+    }
+    candidates.push({
+      article,
+      score: score - (deal && fewerDeals ? 8 : 0),
+      reason,
+      discovery,
+    });
   }
 
   const selected: { articleId: EditorialArticle["id"]; reason: string }[] = [];
   const counts = new Map<string, number>();
-  while (candidates.length && selected.length < PERSONAL_LIMIT) {
-    candidates.sort((left, right) => {
+  const hasDiscovery = candidates.some((item) => item.discovery);
+  while (selected.length < PERSONAL_LIMIT) {
+    const personal = candidates.filter((item) => !item.discovery);
+    const discover = hasDiscovery &&
+      (selected.length === PERSONAL_LIMIT - 1 || !personal.length);
+    const pool = discover
+      ? candidates.filter((item) => item.discovery)
+      : personal;
+    if (!pool.length) break;
+    pool.sort((left, right) => {
       const adjust = (item: typeof left) =>
-        item.score - (counts.get(item.article.domain) ?? 0) * 0.8;
+        item.score - (counts.get(item.article.domain) ?? 0) * 2.0;
       return adjust(right) - adjust(left) ||
         compareIds(left.article.id, right.article.id);
     });
-    const { article, reason } = candidates.shift()!;
+    const pick = pool[0];
+    candidates.splice(candidates.indexOf(pick), 1);
+    const { article, reason } = pick;
     counts.set(article.domain, (counts.get(article.domain) ?? 0) + 1);
-    selected.push({ articleId: article.id, reason });
+    selected.push({
+      articleId: article.id,
+      reason: discover ? `Discovery from ${article.publisher}` : reason,
+    });
+    if (discover) break;
   }
   return selected;
 }
