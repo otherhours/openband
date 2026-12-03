@@ -4,8 +4,18 @@ import { AuthError, createAuth } from "./auth.ts";
 import { currentDay, publish } from "./editor.ts";
 import { fetchFeed, normalizeURL } from "./feeds.ts";
 import { readPublicArticle } from "./reader.ts";
-import { StorageError, store, TOPICS } from "./storage.ts";
+import { database, StorageError, store, TOPICS } from "./storage.ts";
 import type { Article, JobState } from "./storage.ts";
+
+import {
+  followingList,
+  readDecision,
+  readProgress,
+  recordProgress,
+  saveDecisions,
+  threadDetails,
+  updateThread,
+} from "./continuity.ts";
 
 const VALID_TOPICS = new Set<string>(TOPICS);
 const BODY_LIMIT = 32_768;
@@ -296,6 +306,15 @@ async function getData(path: string, url: URL): Promise<unknown> {
       currentDay(LOCAL_ZONE()),
     );
   }
+  if (path === "/api/following") return await followingList(database());
+  const thread = path.match(/^\/api\/threads\/(\d+)$/);
+  if (thread) {
+    const id = identifier(thread[1]);
+    const through = issueDate(url.searchParams.get("through"));
+    const details = await threadDetails(database(), id, through);
+    if (!details) throw new RequestError(404, "Story thread not found.");
+    return details;
+  }
   if (path === "/api/preferences") return await store.preferences();
   if (path === "/api/saved") return await store.saved();
   if (path === "/api/refresh") {
@@ -316,6 +335,63 @@ async function postData(
   if (path === "/api/refresh") {
     const result = await refresh();
     return [result, result.status === "running" ? 202 : 200];
+  }
+  const threadAction = path.match(/^\/api\/threads\/(\d+)\/(follow|seen)$/);
+  if (threadAction) {
+    if (
+      typeof data.story_id !== "number" ||
+      !Number.isSafeInteger(data.story_id) || data.story_id < 1 ||
+      (threadAction[2] === "follow" && typeof data.following !== "boolean")
+    ) throw new RequestError(400, "Choose a story and follow setting.");
+    const action = threadAction[2] === "seen"
+      ? "seen"
+      : data.following
+      ? "follow"
+      : "unfollow";
+    if (
+      !await updateThread(
+        database(),
+        identifier(threadAction[1]),
+        data.story_id,
+        action,
+      )
+    ) throw new RequestError(404, "Story thread not found.");
+    return [action === "seen" ? { ok: true } : { following: data.following }];
+  }
+  const progress = path.match(/^\/api\/articles\/(\d+)\/progress$/);
+  if (progress) {
+    const point = readProgress(data);
+    if (!point) throw new RequestError(400, "Invalid reading position.");
+    if (!await recordProgress(database(), identifier(progress[1]), point)) {
+      throw new RequestError(404, "Article not found.");
+    }
+    return [{ ok: true }];
+  }
+  if (path === "/api/decisions") {
+    const decision = readDecision(data.key, data.id, data.value);
+    if (!decision) throw new RequestError(400, "Invalid edition decision.");
+    if (!await saveDecisions(database(), [decision], false)) {
+      throw new RequestError(404, "Edition item not found.");
+    }
+    return [{ ok: true }];
+  }
+  if (path === "/api/decisions/import") {
+    const input = data.decisions;
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new RequestError(400, "Invalid edition decisions.");
+    }
+    const values = [];
+    for (const [key, group] of Object.entries(input)) {
+      if (!group || typeof group !== "object" || Array.isArray(group)) continue;
+      for (const [id, value] of Object.entries(group)) {
+        const decision = readDecision(key, id, value);
+        if (decision) values.push(decision);
+      }
+    }
+    if (values.length > 200) {
+      throw new RequestError(400, "Send at most 200 decisions at a time.");
+    }
+    return [{ imported: await saveDecisions(database(), values, true) }];
   }
   const articleAction = path.match(
     /^\/api\/articles\/(\d+)\/(save|feedback|archive|reader)$/,

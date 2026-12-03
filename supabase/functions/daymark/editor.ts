@@ -1,8 +1,16 @@
 /** Commit a complete, dated Daymark edition atomically. */
 import { publisherKey, timestamp } from "./feeds.ts";
-import { frontPage, personalPage, publicationWindow } from "./editor_rank.ts";
+import {
+  distinctReports,
+  frontPage,
+  personalPage,
+  publicationWindow,
+  sourceNote,
+} from "./editor_rank.ts";
 import type { EditorialArticle, EditorialFeedback } from "./editor_rank.ts";
 import { database } from "./storage.ts";
+import { type FeatureCandidate, featurePick } from "./feature.ts";
+import { linkEditionThreads } from "./continuity.ts";
 
 export { currentDay, isEditionDay } from "./editor_rank.ts";
 
@@ -36,7 +44,6 @@ export async function publish(
       order by a.published desc, a.id
       limit 360
     `;
-      if (!articles.length) return "empty";
 
       const cutoffStamp = timestamp(new Date(cutoff));
       const [followed, feedback, [preference]] = await Promise.all([
@@ -49,14 +56,64 @@ export async function publish(
         sql`select fewer_deals from daymark.reader_preference`,
       ]);
 
-      const front = frontPage(articles, cutoff, publisherKey);
+      const selectedIds = new Set(
+        distinctReports(
+          [...articles].sort((a, b) =>
+            b.priority - a.priority || b.resolved - a.resolved
+          ),
+        ).map((article) => article.id),
+      );
+      const independent = articles.filter((article) =>
+        selectedIds.has(article.id)
+      );
+      const front = frontPage(independent, cutoff, publisherKey);
       const shown = new Set(
         front.flatMap(({ coverage }) => coverage.map(({ id }) => String(id))),
       );
+      const topics = new Set(followed.map(({ topic }) => topic));
+
+      // Keep one rolling shelf of complete feed pieces. A piece already picked
+      // for a previous issue or marked down by the owner has had its turn.
+      const shelf = await sql<FeatureCandidate[]>`
+        with candidates as (
+          select a.id, a.domain, a.published, max(f.following) as following,
+            exists(select 1 from daymark.topic_follow t where t.topic = a.topic) as interest
+          from daymark.article a
+          join daymark.article_feed af on af.article_id = a.id
+          join daymark.feed f on f.id = af.feed_id and f.enabled = 1
+          where a.published >= ${timestamp(new Date(cutoff - 28 * 86400000))}
+            and a.published < ${timestamp(before)}
+            and a.resolved = 1 and length(a.body) >= 4000
+            and not exists(select 1 from daymark.feedback r where r.article_id = a.id and r.value = -1)
+            and not exists(select 1 from daymark.edition_feature e where e.article_id = a.id)
+            and not exists(select 1 from daymark.story_article sa where sa.article_id = a.id)
+            and not exists(select 1 from daymark.recommendation r where r.article_id = a.id)
+            and a.id != all(${sql.array([...shown].map(Number), 20)}::bigint[])
+          group by a.id
+        ), ranked as (
+          select *, row_number() over (partition by domain order by published desc, id) as per_source
+          from candidates
+        )
+        select a.id, a.url, a.title, a.excerpt, a.publisher, a.topic, a.body, r.following
+        from ranked r join daymark.article a on a.id = r.id
+        order by r.per_source, r.following desc, r.interest desc, r.published desc, r.id
+        limit 24
+      `;
+      const cover = front.flatMap((story) => story.coverage);
+      const distinctShelf = distinctReports<
+        EditorialArticle | FeatureCandidate
+      >([
+        ...cover,
+        ...shelf,
+      ]).filter((article): article is FeatureCandidate => "body" in article);
+      const feature = featurePick(distinctShelf, topics);
+      if (!articles.length && !feature) return "empty";
+      if (feature) shown.add(String(feature.article.id));
+
       const recommendations = personalPage(
-        articles,
+        independent,
         shown,
-        new Set(followed.map(({ topic }) => topic)),
+        topics,
         feedback,
         cutoff,
         preference?.fewer_deals === true,
@@ -68,6 +125,9 @@ export async function publish(
         story_id: string | number;
         position: number;
         article_id: string | number;
+        question: string;
+        role: string;
+        contribution: string | null;
       }[] = [];
       for (const [index, { lead, coverage }] of front.entries()) {
         const attribution = coverage.find(({ excerpt }) => excerpt) ?? lead;
@@ -83,11 +143,20 @@ export async function publish(
             story_id: story.id,
             position: position + 1,
             article_id: article.id,
+            ...sourceNote(article, position === 0),
           });
         }
       }
       if (linkedArticles.length) {
         await sql`insert into daymark.story_article ${sql(linkedArticles)}`;
+      }
+      await linkEditionThreads(sql, day);
+      if (feature) {
+        await sql`
+          insert into daymark.edition_feature (day, article_id, minutes, reason)
+          values (${day}, ${feature.article.id}, ${feature.minutes}, ${feature.reason})
+          on conflict (article_id) do nothing
+        `;
       }
       if (recommendations.length) {
         await sql`insert into daymark.recommendation ${

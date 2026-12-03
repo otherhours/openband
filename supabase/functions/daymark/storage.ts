@@ -1,3 +1,4 @@
+import { editionDecisions, type Progress } from "./continuity.ts";
 import { feedPreview } from "./reader.ts";
 import { isShoppingDeal } from "./editor_rank.ts";
 import postgres from "npm:postgres@3.4.9";
@@ -39,6 +40,7 @@ export type Article = {
   id: number;
   url: string;
   publisher: string;
+  author?: string | null;
   domain: string;
   title: string;
   excerpt: string;
@@ -70,15 +72,17 @@ type Story = {
   id: number;
   day: string;
   position: number;
+  thread_id?: number | null;
   title: string;
   excerpt: string;
   credit: string;
   topic: string;
   image: string;
 };
-type Coverage = Article & { story_id: number };
+type Coverage = Article & { is_background: boolean; story_id: number; role: string | null; question: string | null; contribution: string | null };
+type Feature = Article & { minutes: number; reason: string };
 type Recommendation = Article & { reason: string };
-type ArticleDetails = Article & { body: string };
+type ArticleDetails = Article & { body: string; position?: number; reading_position?: Progress | null };
 
 export class StorageError extends Error {
   constructor(readonly status: number, message: string) {
@@ -120,7 +124,7 @@ export function database(): Sql {
 
 function articleFields(sql: Query) {
   return sql`
-    a.id, a.url, a.publisher, a.domain, a.title, a.excerpt, a.image, a.topic, a.published,
+    a.id, a.url, a.publisher, a.author, a.domain, a.title, a.excerpt, a.image, a.topic, a.published,
     a.body != '' AS full_text,
     b.article_id IS NOT NULL AS saved,
     coalesce(f.value, 0) AS rating,
@@ -166,6 +170,7 @@ async function ingest(
   const rows = [...unique.values()].map((entry) => ({
     url: entry.url,
     publisher: entry.publisher,
+    author: entry.author ?? null,
     domain: entry.domain,
     title: entry.title,
     excerpt: entry.excerpt,
@@ -179,7 +184,8 @@ async function ingest(
   const articles = await sql<{ id: number }[]>`
     INSERT INTO daymark.article ${sql(rows)}
     ON CONFLICT (url) DO UPDATE SET
-      body = CASE WHEN article.body = '' THEN excluded.body ELSE article.body END
+      body = CASE WHEN article.body = '' THEN excluded.body ELSE article.body END,
+      author = COALESCE(article.author, excluded.author)
     RETURNING id
   `;
   const links = articles.map(({ id }) => ({ feed_id: feedId, article_id: id }));
@@ -201,12 +207,12 @@ export const store = {
     `;
     if (!issue) return { edition: null, dates, today };
 
-    const [stories, coverage, recommendations] = await Promise.all([
+    const [stories, coverage, recommendations, [feature]] = await Promise.all([
       sql<Story[]>`
-        SELECT * FROM daymark.story WHERE day = ${requested} ORDER BY position
+        SELECT st.*, ts.thread_id FROM daymark.story st LEFT JOIN daymark.thread_story ts ON ts.story_id = st.id WHERE st.day = ${requested} ORDER BY st.position
       `,
       sql<Coverage[]>`
-        SELECT c.story_id, ${articleFields(sql)}
+        SELECT c.story_id, c.role, c.question, c.contribution, c.is_background, ${articleFields(sql)}
         FROM daymark.story AS st
         JOIN daymark.story_article AS c ON c.story_id = st.id
         JOIN daymark.article AS a ON a.id = c.article_id
@@ -222,8 +228,15 @@ export const store = {
         WHERE r.day = ${requested}
         ORDER BY r.position
       `,
+      sql<Feature[]>`
+        SELECT ${articleFields(sql)}, ef.minutes, ef.reason
+        FROM daymark.edition_feature ef
+        JOIN daymark.article AS a ON a.id = ef.article_id
+        ${articleJoins(sql)}
+        WHERE ef.day = ${requested}
+      `,
     ]);
-    const byStory = new Map<number, Article[]>();
+    const byStory = new Map<number, Omit<Coverage, "story_id">[]>();
     for (const { story_id, ...article } of coverage) {
       const items = byStory.get(story_id) ?? [];
       items.push(article);
@@ -232,11 +245,13 @@ export const store = {
     return {
       edition: {
         ...issue,
+        decisions: await editionDecisions(sql, requested),
         stories: stories.map((story) => ({
           ...story,
           coverage: byStory.get(story.id) ?? [],
         })),
         recommendations: [...recommendations],
+        feature: (feature ?? null) as Feature | null,
       },
       dates,
       today,
@@ -281,9 +296,12 @@ export const store = {
   async article(id: number) {
     const sql = database();
     const [article] = await sql<ArticleDetails[]>`
-      SELECT ${articleFields(sql)}, a.body
+      SELECT ${articleFields(sql)}, a.body, coalesce(p.position,0) as position,
+        case when p.article_id is not null then json_build_object('position',p.position,'paragraph',p.paragraph,
+          'offset',p.paragraph_offset,'updated_at',p.updated_at) end as reading_position
       FROM daymark.article AS a
       ${articleJoins(sql)}
+      LEFT JOIN daymark.reading_position p ON p.article_id = a.id
       WHERE a.id = ${id}
     `;
     if (!article) throw new StorageError(404, "Article not found.");

@@ -1,10 +1,12 @@
 import {
   currentDay,
+  distinctReports,
   frontPage,
   groupStories,
   isEditionDay,
   personalPage,
   publicationWindow,
+  sourceNote,
 } from "./editor_rank.ts";
 import type { EditorialArticle } from "./editor_rank.ts";
 
@@ -148,4 +150,48 @@ Deno.test("discovery reserves one slot and shopping preferences preserve other t
   );
   equal(picks.map((p) => p.articleId), [2, 3, 4, 5, 7]);
   equal(picks[4].reason, "Discovery from Test");
+});
+
+Deno.test("collapses reheadlined dispatches but keeps independent coverage with shared names", () => {
+  const first = article(20, {
+    title: "Steel arches arrive for downtown trail crossing",
+    excerpt:
+      "City workers gathered by the river on Monday morning as the first three sections of the bridge arrived by barge from upriver.",
+  });
+  const copy = article(21, {
+    title: "A bridge comes to town",
+    excerpt: "GREENVILLE (AP) — " + first.excerpt,
+  });
+  const other = article(22, {
+    title: "Steel arches arrive for downtown trail crossing",
+    excerpt:
+      "The neighbors can now see the trail alignment from their kitchens. Our reporter walked the route with three families.",
+  });
+  equal(distinctReports([first, copy, other]).map((a) => a.id), [20, 22]);
+});
+
+Deno.test("source questions preserve attribution and avoid inventing a contribution", () => {
+  const release = article(23, {
+    domain: "science.nasa.gov",
+    publisher: "NASA",
+    excerpt: "A new launch date will be announced after the review.",
+  });
+  equal(sourceNote(release, false), {
+    question: "What does NASA say directly?",
+    role: "Primary source",
+    contribution: release.excerpt,
+  });
+  const ordinary = article(24, {
+    domain: "nasa.gov.example",
+    publisher: "Newsroom",
+  });
+  equal(sourceNote(ordinary, false), {
+    question: "What does Newsroom report?",
+    role: "Reporting",
+    contribution: null,
+  });
+  const interview = article(25, {
+    title: "Interview: What comes next for the telescope?",
+  });
+  equal(sourceNote(interview, false).question, interview.title);
 });

@@ -1,0 +1,144 @@
+// Run against the CI job's disposable Postgres instance to exercise the same
+// SQL, privileges and data conversions used by the deployed Edge Function.
+import assert from "node:assert/strict";
+import postgres from "npm:postgres@3.4.9";
+import { database, store } from "../../supabase/functions/daymark/storage.ts";
+import { publish } from "../../supabase/functions/daymark/editor.ts";
+import {
+  editionDecisions,
+  followingList,
+  recordProgress,
+  saveDecisions,
+  threadDetails,
+  updateThread,
+} from "../../supabase/functions/daymark/continuity.ts";
+
+const url = Deno.env.get("OPENBAND_TEST_DATABASE_URL");
+if (!url) {
+  throw Error("Set OPENBAND_TEST_DATABASE_URL to an empty test database.");
+}
+const admin = postgres(url, { max: 1, prepare: false, connect_timeout: 10 });
+try {
+  const [check] =
+    await admin`select to_regnamespace('daymark') is null as empty`;
+  assert.ok(
+    check.empty,
+    "Use a fresh database. The target already contains an edition schema.",
+  );
+  const migrations = new URL("../../supabase/migrations/", import.meta.url);
+  const files = [];
+  for await (const entry of Deno.readDir(migrations)) {
+    // The separate scheduler migration requires Supabase Vault and pg_cron.
+    if (
+      entry.name.endsWith(".sql") && !entry.name.includes("morning_refresh")
+    ) files.push(entry.name);
+  }
+  for (const name of files.sort()) {
+    await admin.unsafe(await Deno.readTextFile(new URL(name, migrations)));
+    if (name === "20261129001000_daymark.sql") {
+      await admin`insert into daymark.edition values ('2025-01-01','2025-01-01T12:00:00Z')`;
+      await admin`insert into daymark.story (day,position,title,excerpt,credit,topic,image)
+        values ('2025-01-01',1,'Archived edition','','','World','')`;
+    }
+  }
+  Deno.env.set("DAYMARK_DATABASE_URL", url);
+  const sql = database();
+  try {
+    await sql`set role daymark_app`;
+    async function seed(title: string, slug: string, day: string, body = "") {
+      const [article] = await admin`insert into daymark.article
+        (title,url,domain,publisher,topic,excerpt,body,image,published,first_seen,resolved)
+        values (${title},${
+        "https://report.example/" + slug
+      },'report.example','Reporter','Science',
+          ${title + "."},${body},'',${day + "T08:00:00+00:00"},${
+        day + "T08:00:00+00:00"
+      },1) returning id`;
+      await admin`insert into daymark.article_feed(feed_id,article_id)
+        select id,${article.id} from daymark.feed where name='BBC News'`;
+      return Number(article.id);
+    }
+    const archive = await store.edition("2025-01-01", "2026-09-01");
+    assert.equal(archive.edition?.stories[0]?.title, "Archived edition");
+    const longRead = await seed(
+      "How astronomers read starlight",
+      "starlight",
+      "2026-08-19",
+      "<p>" +
+        "Starlight contains information about distant objects and their motion. "
+          .repeat(180) +
+        "</p>",
+    );
+    const lead = await seed(
+      "Greenville River Trail bridge plan approved",
+      "approval",
+      "2026-09-01",
+    );
+    const initialDay = "2026-09-01", laterDay = "2026-09-06";
+    const issue = (day: string) =>
+      publish(day, new Date(day + "T15:00:00Z"), "UTC");
+    assert.equal(await issue(initialDay), "published");
+    assert.equal(await issue(initialDay), "existing");
+    const first = (await store.edition(initialDay, initialDay)).edition;
+    assert.ok(first && first.feature);
+    assert.equal(first.feature.id, longRead);
+    assert.ok(first.feature.minutes >= 5);
+    const root = first.stories[0];
+    assert.equal(root.thread_id, root.id);
+    assert.equal(root.coverage[0].id, lead);
+    assert.ok(root.coverage[0].question);
+    assert.ok(await updateThread(sql, root.id, root.id, "follow"));
+    const decision = {
+      day: initialDay,
+      section: "edition",
+      item_id: root.id,
+      value: "Read",
+    };
+    await saveDecisions(sql, [decision], false);
+    await saveDecisions(sql, [{ ...decision, value: "Passed" }], true);
+    assert.equal(
+      (await editionDecisions(sql, initialDay))[initialDay + "/edition"][
+        root.id
+      ],
+      "Read",
+    );
+    await recordProgress(sql, longRead, {
+      position: .52,
+      paragraph: 3,
+      offset: .4,
+      updated_at: "2026-09-01T18:00:00Z",
+    });
+    await recordProgress(sql, longRead, {
+      position: .14,
+      paragraph: 1,
+      offset: .1,
+      updated_at: "2026-09-01T16:00:00Z",
+    });
+    assert.equal((await followingList(sql)).resume[0]?.position, .52);
+    await seed(
+      "Greenville River Trail bridge contract awarded",
+      "award",
+      laterDay,
+    );
+    assert.equal(await issue(laterDay), "published");
+    const later = (await store.edition(laterDay, laterDay)).edition;
+    assert.ok(later);
+    assert.equal(later.stories[0].thread_id, root.id);
+    assert.equal(later.feature, null);
+    assert.equal((await followingList(sql)).threads[0]?.unread, true);
+    assert.equal(
+      (await threadDetails(sql, root.id, initialDay))?.developments.length,
+      1,
+    );
+    assert.equal((await threadDetails(sql, root.id))?.developments.length, 2);
+    await updateThread(sql, root.id, later.stories[0].id, "seen");
+    assert.equal((await followingList(sql)).threads[0]?.unread, false);
+    console.log(
+      "Verified migrations, legacy edition, publishing, feature, following, decisions and resume as daymark_app.",
+    );
+  } finally {
+    await sql.end();
+  }
+} finally {
+  await admin.end();
+}
