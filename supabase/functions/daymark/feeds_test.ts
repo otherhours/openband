@@ -67,6 +67,7 @@ Deno.test("RSS preserves full text and covers publisher wrappers and timestamps"
       <channel><title>Example &amp; Local News</title>
         <item>
           <title>NASA launches a new probe - Example Local</title>
+          <author>desk@example.org (Taylor News)</author>
           <link>https://news.google.com/articles/opaque</link>
           <source url="https://example.org">Example Local</source>
           <originalLink>https://example.org/articles/probe?utm_medium=rss</originalLink>
@@ -91,6 +92,7 @@ Deno.test("RSS preserves full text and covers publisher wrappers and timestamps"
   const [article, unresolved] = records.records;
   assert.equal(article.title, "NASA launches a new probe");
   assert.equal(article.publisher, "Example Local");
+  assert.equal(article.author, "Taylor News");
   assert.equal(article.url, "https://example.org/articles/probe");
   assert.equal(article.excerpt, "An attributed excerpt.");
   assert.equal(article.image, "https://example.org/hero.jpg");
@@ -113,7 +115,7 @@ Deno.test("Atom relative URLs, alternate links, categories, plain text, and XHTM
     `<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://example.org/">
     <title>Example Atom</title>
     <entry xml:base="metro/">
-      <title>Ballot update</title>
+      <title>Ballot update</title><author><name>River Stone</name><email>river@example.org</email></author>
       <link rel="self" href="x.xml"/><link rel="alternate" href="x?q=1&amp;utm_campaign=feed"/>
       <category term="Politics"/><updated>2026-11-27T20:44:01+03:00</updated>
       <content type="xhtml"><x:div xmlns:x="http://www.w3.org/1999/xhtml"><x:p>Here is &lt;news&gt;.</x:p><x:img src="photo.jpg" alt="Town"/></x:div></content>
@@ -127,6 +129,7 @@ Deno.test("Atom relative URLs, alternate links, categories, plain text, and XHTM
     time,
   );
   const [first, second] = parsed.records;
+  assert.equal(first.author, "River Stone");
   assert.equal(first.url, "https://example.org/metro/x?q=1");
   assert.equal(first.topic, "Politics");
   assert.equal(first.published, "2026-11-27T17:44:01+00:00");

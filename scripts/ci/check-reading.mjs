@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { mkdir, readFile } from 'node:fs/promises';
+import { extname, resolve } from 'node:path';
+
+// CI supplies Chromium and its matching Playwright package.
+const require = createRequire(resolve(process.env.OPENBAND_BROWSER_TOOLS || '.', 'package.json'));
+const { chromium } = require('playwright');
+const origin = 'https://openband.test';
+const files = resolve('dist');
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.pdf': 'application/pdf',
+  '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+const csp = (await readFile(resolve(files, '_headers'), 'utf8'))
+  .match(/Content-Security-Policy:\s*(.+)/)[1];
+const browser = await chromium.launch();
+try {
+  await mkdir('reading-checks', { recursive: true });
+  for (const width of [1280, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 850 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname.startsWith('/api/')) {
+        errors.push('Public sample requested a private endpoint: ' + url.pathname);
+        return route.abort();
+      }
+      const file = resolve(files, '.' + (url.pathname === '/' ? '/index.html' : url.pathname));
+      assert.ok(file.startsWith(files + '/'));
+      try {
+        const body = await readFile(file);
+        await route.fulfill({ body, contentType: types[extname(file)] || 'application/octet-stream',
+          headers: { 'Content-Security-Policy': csp } });
+      } catch {
+        await route.fulfill({ status: 404, body: 'Missing ' + url.pathname });
+      }
+    });
+    await page.goto(origin + '/?demo=1');
+    await page.locator('#tuned-title').waitFor();
+    assert.match(await page.locator('#tuned-title').innerText(), /DART/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.screenshot({ path: 'reading-checks/today-' + width + '.png', fullPage: true });
+    await page.locator('#tuned-title').click();
+    await page.getByRole('button', { name: 'Follow story', exact: true }).click();
+    await page.getByRole('button', { name: 'Following story', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'How to read the DART experiment', exact: true }).click();
+    const evidence = page.getByRole('dialog');
+    await evidence.waitFor();
+    await evidence.locator('iframe, .evidence-page svg').first().waitFor();
+    assert.match(await evidence.locator('footer a').getAttribute('href'), /pilot-dart-field-guide\.pdf#page=1/);
+    await evidence.getByRole('button', { name: 'Back to reading' }).click();
+    await evidence.waitFor({ state: 'detached' });
+    await page.locator('#read-reporting').click();
+    await page.locator('.article-body p').first().waitFor();
+    await page.goBack();
+    await page.locator('.dossier').waitFor();
+    await page.screenshot({ path: 'reading-checks/story-' + width + '.png', fullPage: true });
+    await page.locator('.dossier [data-back]').click();
+    await page.locator('#edition-select').selectOption('2022-10-03');
+    await page.waitForFunction(() => document.querySelector('#tuned-title') && !document.querySelector('.lineup-row'));
+    assert.match(await page.locator('.paper-feature').innerText(), /Frankenstein/i);
+    await page.locator('#edition-select').selectOption('2022-10-12');
+    await page.getByRole('heading', { name: 'Since you last read' }).waitFor();
+    await page.locator('.updates-panel .thread-row a').first().click();
+    await page.locator('.story-history li:nth-child(2)').waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  const offline = await browser.newPage();
+  const external = [];
+  await offline.route(/^https?:/, route => { external.push(route.request().url()); return route.abort(); });
+  await offline.goto(pathToFileURL(resolve(files, 'Openband-Sample.html')).href);
+  await offline.locator('#tuned-title').waitFor();
+  await offline.locator('#edition-select').selectOption('2022-10-03');
+  await offline.locator('#feature-title a').click();
+  await offline.getByText('Letter 1', {exact: true}).first().waitFor();
+  assert.ok((await offline.locator('.article-body').innerText()).split(/\s+/).length > 9000);
+  await offline.goBack();
+  await offline.locator('#edition-select').waitFor();
+  assert.deepEqual(external, []);
+  await offline.close();
+  console.log('Desktop and mobile completed the sample story, evidence, follow and catch-up journey.');
+} finally {
+  await browser.close();
+}

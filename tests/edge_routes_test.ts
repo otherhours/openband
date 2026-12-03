@@ -147,6 +147,8 @@ Deno.test("The edition scheduler accepts only a fresh signed refresh request", (
           created: new Date().toISOString(),
           stories: [],
           recommendations: [],
+          feature: null,
+          decisions: {},
         },
         dates: [day ?? today],
         today,
@@ -279,5 +281,51 @@ Deno.test("Opening a listed publisher uses the cached archive outcome and leaves
       store.article = initialArticle;
       store.claimJob = initialClaim;
       store.job = initialJob;
+    }
+  }));
+
+Deno.test("following, historical dates and private reading-state writes use the owner session", () =>
+  provideServices(async () => {
+    const cookie = "__Host-daymark-access=sample.edge.access";
+    const get = (path: string, authenticated = false) =>
+      onRequest({
+        request: new Request(pages + path, {
+          headers: authenticated ? { cookie } : {},
+        }),
+        env,
+      });
+    assert((await get("/api/following")).status === 401);
+    assert((await get("/api/threads/1")).status === 401);
+    assert(
+      (await get("/api/threads/1?through=2026-02-31", true)).status === 400,
+    );
+    for (
+      const [path, payload] of [
+        ["/api/articles/22/progress", {
+          position: 5,
+          updated_at: new Date().toISOString(),
+        }],
+        ["/api/decisions", {
+          key: "2026-02-31/edition",
+          id: 22,
+          value: "Read",
+        }],
+        ["/api/threads/22/follow", { story_id: 22, following: "yes" }],
+      ] as const
+    ) {
+      const request = (authenticated: boolean) =>
+        new Request(pages + path, {
+          method: "POST",
+          headers: {
+            origin: pages,
+            "content-type": "application/json",
+            ...(authenticated ? { cookie } : {}),
+          },
+          body: JSON.stringify(payload),
+        });
+      assert(
+        (await onRequest({ request: request(false), env })).status === 401,
+      );
+      assert((await onRequest({ request: request(true), env })).status === 400);
     }
   }));

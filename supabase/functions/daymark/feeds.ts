@@ -17,6 +17,7 @@ export interface FeedInput {
 
 export interface ArticleInput {
   url: string;
+  author?: string | null;
   publisher: string;
   domain: string;
   title: string;
@@ -1066,6 +1067,10 @@ export function parseFeed(
       xmlContents(child(source, "title")) || xmlContents(source),
     )
       .text.slice(0, 110);
+    const authorNode = child(item, "creator", "author");
+    const byline = sanitizeMarkup(xmlContents(child(authorNode, "name") ?? authorNode)).text;
+    // RSS author may be only an email address, or an email followed by a byline.
+    const author = byline.includes("@") ? byline.match(/\(([^()@]+)\)\s*$/)?.[1] : byline;
     let title = sanitizeMarkup(xmlContents(child(item, "title"))).text.slice(
       0,
       400,
@@ -1118,6 +1123,7 @@ export function parseFeed(
     if (!resolved) unresolved.push(records.length);
     records.push({
       url: canonical,
+      author: author?.trim().slice(0, 180) || null,
       publisher: sourceName || publisherName(host) ||
         (resolved && (isWrapper(link) || isWrapper(url)) ? host : "") ||
         feed.name || name || host,

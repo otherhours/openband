@@ -248,6 +248,79 @@ function compareIds(
     (first < second ? -1 : Number(first > second));
 }
 
+function dispatchTokens(text: string): string[] {
+  return text.toLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/** Repeated dispatches frequently have a different local headline or dateline.
+ * Compare long, verbatim opening passages, never a short quote or agency name. */
+function dispatchKeys(
+  article: Pick<EditorialArticle, "title" | "excerpt">,
+): string[] {
+  const words = dispatchTokens(article.excerpt);
+  // Only the opening can identify the dispatch; a quote near the end of the
+  // excerpt is often shared by independently reported pieces.
+  const keys: string[] = [];
+  for (let i = 0; i <= Math.min(10, words.length - 20); i++) {
+    keys.push(words.slice(i, i + 20).join(" "));
+  }
+  const headline = dispatchTokens(article.title);
+  if (headline.length >= 5 && words.length < 20) {
+    keys.push("headline:" + headline.join(" ") + "/" + words.join(" "));
+  }
+  return keys;
+}
+
+export function distinctReports<
+  T extends Pick<EditorialArticle, "title" | "excerpt">,
+>(articles: T[]): T[] {
+  const used = new Set<string>();
+  return articles.filter((article) => {
+    const keys = dispatchKeys(article);
+    const repeated = keys.some((key) => used.has(key));
+    if (!repeated) keys.forEach((key) => used.add(key));
+    return !repeated;
+  });
+}
+
+export type ReportingSource = Pick<
+  EditorialArticle,
+  | "id"
+  | "title"
+  | "domain"
+  | "publisher"
+  | "resolved"
+  | "excerpt"
+  | "topic"
+  | "published"
+>;
+export function sourceNote(article: ReportingSource, lead: boolean) {
+  const { title, publisher, domain } = article;
+  let role: string, question: string;
+  if (article.resolved && /(?:^|\.)(?:gov|gov\.uk)$/i.test(domain)) {
+    role = "Primary source";
+    question = `What does ${publisher} say directly?`;
+  } else if (/\b(?:interview(?:s|ed)?|q\s*&\s*a)\b/i.test(title)) {
+    role = "Interview";
+    question = "What did the people interviewed say?";
+  } else if (
+    /\b(?:explained|explainer|what to know|why it matters|how it works)\b/i
+      .test(title) || /^(?:how|why)\s/i.test(title)
+  ) {
+    role = "Background";
+    question = "What is the background?";
+  } else if (/\b(?:in pictures|photo essay|in photos)\b/i.test(title)) {
+    role = "Photo report";
+    question = "What do the photographs show?";
+  } else {
+    role = "Reporting";
+    question = lead ? "What happened?" : `What does ${publisher} report?`;
+  }
+  if (title.endsWith("?")) question = title;
+  // This is attributed feed text. It is never a generated interpretation.
+  return { question, role, contribution: article.excerpt || null };
+}
+
 export function frontPage(
   articles: EditorialArticle[],
   cutoff: number,
@@ -280,7 +353,11 @@ export function frontPage(
     const newest = Math.max(
       ...coverage.map((article) => Date.parse(article.published)),
     );
-    const score = 4 * Math.log2(coverage.length) + lead.priority * 1.1 +
+    const roles = new Set(
+      coverage.map((article) => sourceNote(article, article === lead).role),
+    );
+    const score = Math.log2(coverage.length) * 2 + (roles.size - 1) +
+      lead.priority * 1.1 +
       Math.max(0, 1.8 - (cutoff - newest) / (18 * HOUR));
     return { lead, coverage: coverage.slice(0, 8), newest, score };
   });
