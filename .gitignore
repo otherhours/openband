@@ -9,3 +9,5 @@ supabase/.temp/
 .DS_Store
 dist/
 /*-upload.zip
+.ci/
+.release-tools/

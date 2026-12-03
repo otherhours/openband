@@ -32,7 +32,7 @@ Existing installations use the original `daymark` service names and `DAYMARK_*` 
    the initial list of feeds, interests, and archive publishers. Then apply
    `supabase/migrations/20261129145306_expand_daymark_feed_defaults.sql` to add
    the expanded feed list. Apply `supabase/migrations/20261130094436_reader_preference.sql`
-   to enable the shopping-deal preference. For the daily paper release, apply
+   to enable the shopping-deal preference. The GitLab release job takes over from this baseline. For a standalone installation without that job, apply
    `supabase/migrations/20261203010000_editorial.sql` followed by
    `supabase/migrations/20261203020000_continuity.sql`, then deploy the Edge Function and the Pages build in that order.
    Earlier editions keep their original stories and links. The next newly published edition uses the new selection rules.
@@ -60,31 +60,35 @@ Existing installations use the original `daymark` service names and `DAYMARK_*` 
 
 ## 2. Deploy Cloudflare Pages
 
-Import the repository into Cloudflare Pages with the root set to this directory
-and the output directory set to `web`, or deploy from here using Wrangler.
+The Otherhours site uses GitLab CI to deploy to [openband.pages.dev](https://openband.pages.dev/). The production branch of the Cloudflare Pages project `openband` is `main`. Use Direct Upload for this release path so that GitLab controls when production changes.
 
-```sh
-npx wrangler pages project create openband
-npx wrangler pages secret put SUPABASE_URL --project-name openband
-npx wrangler pages secret put DAYMARK_PROXY_SECRET --project-name openband
-npx wrangler pages deploy web --project-name openband
-```
+### Configure production
 
-Set `SUPABASE_URL` to `https://PROJECT_REF.supabase.co` and set the same
-`DAYMARK_PROXY_SECRET` at both providers. Build from the repository root so that
-Cloudflare can discover `functions/`. The Pages function handles the API proxy.
-Static assets use the regular Pages frontend and stay outside the function route.
+1. In the Pages project's production settings, set `SUPABASE_URL` to the project HTTPS URL and `DAYMARK_PROXY_SECRET` to the same secret used by the Edge Function. The preview smoke test works without production secrets in the preview environment.
+2. Protect `main` in GitLab. Add these CI/CD variables with **Protect variable** enabled and the environment scope set to **production**. Mask and hide the tokens and database URL. Turn off variable expansion for secrets.
 
-For dashboard Direct Upload, run `node scripts/build-pages.mjs` and upload
-the **contents of** `dist/`. Its bundled `_worker.js` runs the same API proxy.
-Add the two Pages environment variables and redeploy the build to activate them.
+   | GitLab variable | Value |
+   | --- | --- |
+   | `CLOUDFLARE_ACCOUNT_ID` | Account that owns the `openband` Pages project |
+   | `CLOUDFLARE_API_TOKEN` | Cloudflare API token with Account → Cloudflare Pages → Edit for that account |
+   | `SUPABASE_PROJECT_REF` | Project reference for Openband's existing database and function |
+   | `SUPABASE_ACCESS_TOKEN` | Token with permission to read and deploy the project's `daymark` Edge Function |
+   | `OPENBAND_MIGRATION_DATABASE_URL` | TLS connection to the project's `postgres` database using a role that owns or can alter the Openband schema and its tables. Use the Supabase direct or pooler URL, percent-encode the password, and include `?sslmode=require` or your supported verification mode. Keep the reader's restricted runtime login in `DAYMARK_DATABASE_URL`. |
 
-Open the assigned `pages.dev` HTTPS URL. Sign in and select **Refresh** to
-publish the first edition.
+### What a release does
 
-### GitLab checks
+Branch and merge request pipelines scan the code, secrets and dependencies, build the Pages worker and offline sample once, and test the resulting bundle in desktop and mobile Chromium. The browser job records the tested bundle's digest, commit and pipeline. The PostgreSQL jobs exercise the real migration SQL and verify safe retries. These checks run on GitLab-hosted Linux runners.
 
-The pipeline scans for secrets, runs eight Semgrep rules from the Semgrep Registry, audits dependencies, type-checks the Edge Function, runs the tests and builds the Pages bundle. The build job provides `dist/` for deployment to your own Pages project.
+A push to protected `main` in `otherhours/openband` runs one serialized production job after the checks pass.
+
+1. Verify the accepted artifact, current Git head and provider targets.
+2. Upload the bundle to a Cloudflare preview and verify the served files against the build.
+3. Apply pending Openband migrations and deploy the `daymark` Edge Function. Check the signed-out session through the live Pages proxy.
+4. Upload the same bundle to the Pages production branch. Check the live assets, release commit and API session at [openband.pages.dev](https://openband.pages.dev/).
+
+The first release checks the existing private schema before recording new migrations in `daymark.release_migration`. Each migration and its checksum commit together. Later releases skip previously applied files and stop if history differs. Other applications in the shared Supabase project keep their own migration history. If a step fails, inspect the failed job and retry it while its commit is still the head of `main`. An already committed database migration stays applied if a later provider step fails.
+
+The production gate is specific to the Otherhours repository and Pages project. To host a separate installation manually, build with `node scripts/build-pages.mjs` and `node scripts/build-sample.mjs`. Upload the **contents of** `dist/` to your Pages project using Direct Upload. The bundled `_worker.js` handles the same-origin API proxy. Set the Pages bindings above, then open the assigned HTTPS URL, sign in and select **Refresh** to publish the first edition.
 
 ## 3. Schedule the morning edition
 
@@ -101,7 +105,7 @@ For owner corrections to a thread or a future feature selection, see the [editor
 
 ## Verification
 
-Run `deno test --allow-env` from the project root. Check the Edge Function with
+Run `deno test --allow-env` from the project root. Run `node --test tests/release/*.mjs` for the release checks. Check the Edge Function with
 `deno check supabase/functions/daymark/index.ts`. After provisioning, confirm
 sign-in and sign-out, a manual refresh, a Wayback lookup, an earlier edition,
 and the first scheduled run against the live project.
