@@ -2,9 +2,9 @@
 // SQL, privileges and data conversions used by the deployed Edge Function.
 import assert from "node:assert/strict";
 import postgres from "npm:postgres@3.4.9";
-import { preferFeature, splitThread } from "../editorial-maintenance.ts";
-import { database, store } from "../../supabase/functions/daymark/storage.ts";
-import { publish } from "../../supabase/functions/daymark/editor.ts";
+import { preferFeature, splitThread } from "../scripts/editorial-maintenance.ts";
+import { database, store } from "../supabase/functions/daymark/storage.ts";
+import { publish } from "../supabase/functions/daymark/editor.ts";
 import {
   editionDecisions,
   followingList,
@@ -12,7 +12,7 @@ import {
   saveDecisions,
   threadDetails,
   updateThread,
-} from "../../supabase/functions/daymark/continuity.ts";
+} from "../supabase/functions/daymark/continuity.ts";
 
 const url = Deno.env.get("OPENBAND_TEST_DATABASE_URL");
 if (!url) {
@@ -26,7 +26,7 @@ try {
     check.empty,
     "Use a fresh database. The target already contains an edition schema.",
   );
-  const migrations = new URL("../../supabase/migrations/", import.meta.url);
+  const migrations = new URL("../supabase/migrations/", import.meta.url);
   const files = [];
   for await (const entry of Deno.readDir(migrations)) {
     // The separate scheduler migration requires Supabase Vault and pg_cron.

@@ -6,7 +6,9 @@ Openband is a personal daily paper by Otherhours. Read the morning briefing, ope
 
 Choose **Explore sample editions** on the sign-in screen or open `/?demo=1`. Three historical issues follow the DART mission across September and October 2022. Start on September 27, follow the lead, open the field guide, and use the edition date menu to advance to October 12. The samples load without a Supabase account. Their bookmarks, follows and reading positions stay in a separate browser-local collection.
 
-To run the sample locally, use `python3 -m http.server 8000 --directory web` and open `http://localhost:8000/?demo=1`.
+For a single offline file, run `node scripts/build-sample.mjs` and open `dist/Openband-Sample.html`. The CI build artifact includes the same file.
+
+To run the sample locally over HTTP, use `python3 -m http.server 8000 --directory web` and open `http://localhost:8000/?demo=1`.
 
 Cloudflare Pages serves the web app and forwards its same-origin `/api/*` requests.
 One Supabase Edge Function handles sign-in, edition publishing, reading, feedback,
@@ -94,6 +96,8 @@ The job checks both possible UTC offsets for 6:30 a.m. New York time and sends a
 request once on the matching offset. The scheduler sends a time-limited signature
 instead of the secret itself. The endpoint skips a date with an existing edition.
 Keep the job's timezone consistent with `DAYMARK_TZ` if changing the schedule.
+
+For owner corrections to a thread or a future feature selection, see the [editorial maintenance commands](scripts/README.md).
 
 ## Verification
 

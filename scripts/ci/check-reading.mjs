@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { mkdir, readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 
@@ -47,7 +48,8 @@ try {
     await page.getByRole('link', { name: 'How to read the DART experiment', exact: true }).click();
     const evidence = page.getByRole('dialog');
     await evidence.waitFor();
-    assert.match(await evidence.locator('iframe').getAttribute('src'), /pilot-dart-field-guide\.pdf#page=1/);
+    await evidence.locator('iframe, .evidence-page svg').first().waitFor();
+    assert.match(await evidence.locator('footer a').getAttribute('href'), /pilot-dart-field-guide\.pdf#page=1/);
     await evidence.getByRole('button', { name: 'Back to reading' }).click();
     await evidence.waitFor({ state: 'detached' });
     await page.locator('#read-reporting').click();
@@ -66,6 +68,19 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
   }
+  const offline = await browser.newPage();
+  const external = [];
+  await offline.route(/^https?:/, route => { external.push(route.request().url()); return route.abort(); });
+  await offline.goto(pathToFileURL(resolve(files, 'Openband-Sample.html')).href);
+  await offline.locator('#tuned-title').waitFor();
+  await offline.locator('#edition-select').selectOption('2022-10-03');
+  await offline.locator('#feature-title a').click();
+  await offline.getByText('Letter 1', {exact: true}).first().waitFor();
+  assert.ok((await offline.locator('.article-body').innerText()).split(/\s+/).length > 9000);
+  await offline.goBack();
+  await offline.locator('#edition-select').waitFor();
+  assert.deepEqual(external, []);
+  await offline.close();
   console.log('Desktop and mobile completed the sample story, evidence, follow and catch-up journey.');
 } finally {
   await browser.close();
