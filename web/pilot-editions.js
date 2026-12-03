@@ -141,11 +141,35 @@ article(304, '2022-10-05', 'starCamera', 'A navigation camera finds fresh detail
     'Sunlight reflected off Jupiter supplied the illumination. The image shows fine lines and ridges in the ice, along with a large feature the team likened to a musical note. It adds a different view to the daylit pictures returned from the same encounter.',
   ]);
 
+
+// The edition carries a short catalogue entry. Load the complete six-part
+// reading only when the reader opens it, or use the bundled offline copy.
+articles.set(203, {
+  id: 203, day: '2022-10-03', published: '1831', topic: 'Culture',
+  title: 'Frankenstein, from the Arctic letters to Geneva',
+  excerpt: 'An Arctic explorer writes home before Victor Frankenstein begins his own account. Read Walton’s four letters and the first two chapters.',
+  byline: 'Mary Wollstonecraft Shelley', author: 'Mary Wollstonecraft Shelley',
+  publisher: 'Project Gutenberg', domain: 'gutenberg.org', url: 'https://www.gutenberg.org/ebooks/84',
+  image: '', full_text: true, body: '', preview: false, resolved: 1, paywalled: false,
+  snapshot: null, archive_provider: null, minutes: 48,
+  reader_label: 'Frankenstein · Revised edition, 1831',
+});
+
+async function literarySelection() {
+  const { chapters } = globalThis.OpenbandOffline?.classic || await import('./pilot-frankenstein.js');
+  const escapeText = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const parts = chapters.map(({ title, paragraphs }) => '<h2>' + escapeText(title) + '</h2>' +
+    paragraphs.map(p => '<p>' + escapeText(p) + '</p>').join(''));
+  return '<p><em>Mary Wollstonecraft Shelley · Revised edition, 1831</em></p>' + parts.join('') +
+    '<p><small>Source · <a href="https://www.gutenberg.org/ebooks/84" rel="noopener noreferrer" target="_blank">Project Gutenberg, book 84</a></small></p>';
+}
+
 const story = (id, thread_id, articleId, extra = {}) => ({ id, thread_id, articleId, ...extra });
 const angle = (id, role, question, contribution) => ({ id, role, question, contribution });
 
 export const paper = {
   articles,
+  literarySelection,
   editions: {
     '2022-09-27': {
       stories: [
@@ -166,7 +190,7 @@ export const paper = {
         angle(201, 'Mission report', 'What did this flyby bring into view?', 'The flight team locates the observation and sets it beside the earlier Galileo pass.'),
         angle(202, 'Image guide', 'Why look where the shadows are longest?', 'Read the ridges and troughs using the geometry of a low Sun.'),
       ] })],
-      feature: null,
+      feature: { id: 203, reason: 'Spend the quieter edition with an Arctic explorer and the stranger his crew pulls aboard.' },
     },
     '2022-10-12': {
       stories: [

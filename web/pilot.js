@@ -120,6 +120,7 @@
     if (articleAction) {
       const [, id, action] = articleAction;
       const item = detail(id, true);
+      if (Number(id) === 203 && (!action || action === 'reader')) item.body = await paper.literarySelection();
       if (!action) return item;
       if (action === 'reader') return { status: 'ready', source: 'feed', html: item.body };
       if (action === 'save') { current.saved[id] = Boolean(payload.value); persist(current); return { saved: current.saved[id] }; }
