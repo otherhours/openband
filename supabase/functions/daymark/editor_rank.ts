@@ -283,8 +283,16 @@ export function distinctReports<
   });
 }
 
-export type ReportingSource = Pick<EditorialArticle,
-  "id" | "title" | "domain" | "publisher" | "resolved" | "excerpt" | "topic" | "published"
+export type ReportingSource = Pick<
+  EditorialArticle,
+  | "id"
+  | "title"
+  | "domain"
+  | "publisher"
+  | "resolved"
+  | "excerpt"
+  | "topic"
+  | "published"
 >;
 export function sourceNote(article: ReportingSource, lead: boolean) {
   const { title, publisher, domain } = article;

@@ -2,6 +2,7 @@
 // SQL, privileges and data conversions used by the deployed Edge Function.
 import assert from "node:assert/strict";
 import postgres from "npm:postgres@3.4.9";
+import { preferFeature, splitThread } from "../editorial-maintenance.ts";
 import { database, store } from "../../supabase/functions/daymark/storage.ts";
 import { publish } from "../../supabase/functions/daymark/editor.ts";
 import {
@@ -69,6 +70,11 @@ try {
           .repeat(180) +
         "</p>",
     );
+    const background = await seed(
+      "How the Greenville River Trail bridge connects walking routes",
+      "bridge-context",
+      "2026-08-24",
+    );
     const lead = await seed(
       "Greenville River Trail bridge plan approved",
       "approval",
@@ -77,7 +83,16 @@ try {
     const initialDay = "2026-09-01", laterDay = "2026-09-06";
     const issue = (day: string) =>
       publish(day, new Date(day + "T15:00:00Z"), "UTC");
+    const prefer = (apply: boolean) =>
+      admin.begin(
+        apply ? "" : "read only",
+        (tx) => preferFeature(tx, initialDay, String(longRead), apply),
+      );
+    assert.equal((await prefer(false)).previous_preference, null);
+    assert.equal((await prefer(true)).previous_preference, null);
+    assert.equal((await prefer(false)).previous_preference, String(longRead));
     assert.equal(await issue(initialDay), "published");
+    await assert.rejects(prefer(true), /already published/);
     assert.equal(await issue(initialDay), "existing");
     const first = (await store.edition(initialDay, initialDay)).edition;
     assert.ok(first && first.feature);
@@ -87,6 +102,10 @@ try {
     assert.equal(root.thread_id, root.id);
     assert.equal(root.coverage[0].id, lead);
     assert.ok(root.coverage[0].question);
+    assert.equal(root.coverage[0].is_background, false);
+    assert.equal(root.coverage[1]?.id, background);
+    assert.equal(root.coverage[1]?.is_background, true);
+    assert.equal(root.coverage[1]?.role, "Background");
     assert.ok(await updateThread(sql, root.id, root.id, "follow"));
     const decision = {
       day: initialDay,
@@ -133,6 +152,23 @@ try {
     assert.equal((await threadDetails(sql, root.id))?.developments.length, 2);
     await updateThread(sql, root.id, later.stories[0].id, "seen");
     assert.equal((await followingList(sql)).threads[0]?.unread, false);
+    const pivot = later.stories[0].id;
+    const split = (apply: boolean) =>
+      admin.begin(
+        apply ? "" : "read only",
+        (tx) => splitThread(tx, String(root.id), String(pivot), apply),
+      );
+    assert.equal((await split(false)).original_seen_story, String(root.id));
+    assert.equal((await threadDetails(sql, root.id))?.developments.length, 2);
+    assert.equal((await split(true)).new_followed, false);
+    assert.equal((await threadDetails(sql, root.id))?.seen_story_id, root.id);
+    assert.equal((await threadDetails(sql, pivot))?.developments.length, 1);
+    assert.equal((await followingList(sql)).threads.length, 1);
+    assert.equal(
+      (await store.edition(laterDay, laterDay)).edition?.stories[0]?.id,
+      pivot,
+    );
+    await assert.rejects(split(true), /later story/);
     console.log(
       "Verified migrations, legacy edition, publishing, feature, following, decisions and resume as daymark_app.",
     );

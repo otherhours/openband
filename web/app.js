@@ -39,18 +39,29 @@ let refreshPromise;
 let session;
 let pageRequest;
 let readerRequest;
+const offline = window.OpenbandOffline;
+const pilot = Boolean(window.OpenbandPilot?.active());
+const storageKey = (name) => pilot ? `openband.pilot.${name}` : name;
+const pilotLink = '<a href="/?demo=1" class="action-button">Explore sample editions</a>';
 
 history.scrollRestoration = 'manual';
 history.replaceState({ ...(history.state || {}), scroll: history.state?.scroll || 0 }, '');
 
 function locationFor(params = {}) {
   const query = new URLSearchParams();
+  if (pilot) query.set('demo', '1');
   for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
+  if (offline) return `#?${query}`;
   return query.size ? `/?${query}` : '/';
 }
 
+function routeQuery(href) {
+  const url = new URL(href, location.href);
+  return offline ? new URLSearchParams(url.hash.slice(1)) : url.searchParams;
+}
+
 function pageParams() {
-  return Object.fromEntries(new URLSearchParams(location.search));
+  return Object.fromEntries(routeQuery(location.href));
 }
 
 function httpURL(value) {
@@ -63,6 +74,7 @@ function httpURL(value) {
 }
 
 async function api(path, payload, signal) {
+  if (pilot) return window.OpenbandPilot.api(path, payload, signal);
   const options = payload === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   };
@@ -86,8 +98,9 @@ function notify(message) {
 }
 
 function nav(url, detail = false, restore = null) {
-  const previous = location.pathname + location.search;
+  const previous = offline ? location.hash || locationFor() : location.pathname + location.search;
   if (url === previous) return;
+  window.OpenbandReading?.leave();
   const leaving = { ...history.state, scroll: window.scrollY,
     focus: document.activeElement?.id || null,
   };
@@ -121,13 +134,13 @@ function external(label, url, className = '') {
 function navBar(params) {
   const active = params.page || (params.view === 'for-you' ? 'personal' : 'edition');
   const routes = [
-    ['edition', 'Daily dial', 'dial', { date: params.date }], ['personal', 'For you', 'spark', { date: params.date, view: 'for-you' }],
-    ['saved', 'Saved', 'bookmark', { page: 'saved' }], ['sources', 'Sources', 'sliders', { page: 'sources' }],
+    ['edition', 'Today', 'dial', { date: params.date }], ['following', 'Following', 'wave', { page: 'following' }],
+    ['personal', 'For you', 'spark', { date: params.date, view: 'for-you' }], ['saved', 'Saved', 'bookmark', { page: 'saved' }], ['sources', 'Sources', 'sliders', { page: 'sources' }],
   ];
   navigation.innerHTML = routes.map(([key, label, icon, route]) =>
     `<a href="${locationFor(route)}" data-nav ${active === key ? 'aria-current="page"' : ''}>${glyph(icon)}${label}</a>`).join('');
   document.querySelector('#header-utility').innerHTML = `<span class="station-id"><span class="equalizer" aria-hidden="true"></span>Otherhours</span>
-    ${session.enabled ? `<button type="button" class="sign-out" data-action="sign-out" aria-label="Sign out" title="Sign out">${glyph('signOut')}</button>` : ''}`;
+    ${pilot && !offline ? '<a href="/" class="quiet-button">Exit sample</a>' : session.enabled ? `<button type="button" class="sign-out" data-action="sign-out" aria-label="Sign out" title="Sign out">${glyph('signOut')}</button>` : ''}`;
 }
 
 async function loadSession() {
@@ -144,7 +157,7 @@ async function loadSession() {
       main.innerHTML = `<section class="sign-in-page" aria-labelledby="auth-title">
         <h1 id="auth-title">Openband is unavailable</h1>
         <p class="quiet">Try again in a moment.</p>
-        <button class="primary" type="button" data-action="retry-session">Try again</button>
+        <button class="primary" type="button" data-action="retry-session">Try again</button> ${pilotLink}
       </section>`;
       return;
     }
@@ -162,7 +175,7 @@ function signInPage(message) {
       <input id="sign-in-password" name="password" type="password" autocomplete="current-password" required>
       <p class="sign-in-status" role="alert"${message ? '' : ' hidden'}>${escape(message)}</p>
       <button class="primary" type="submit">Sign in</button>
-    </form></div>
+    </form>${pilotLink}</div>
   </section>`;
 }
 
@@ -211,33 +224,70 @@ const channelNumber = (position) => String(position + 1).padStart(2, '0');
 let dial;
 let readingLog = {};
 try {
-  const historyLog = JSON.parse(localStorage.getItem('daymark.opened.v1'));
+  const historyLog = JSON.parse(localStorage.getItem(storageKey('daymark.opened.v1')));
   if (historyLog && typeof historyLog === 'object' && !Array.isArray(historyLog)) readingLog = historyLog;
 } catch { /* The session still tracks opened stories in memory. */ }
 
 let decisions = {};
-try { decisions = JSON.parse(localStorage.getItem('openband.decisions.v1')) || {}; } catch { /* Use memory. */ }
+try { decisions = JSON.parse(localStorage.getItem(storageKey('openband.decisions.v1'))) || {}; } catch { /* Use memory. */ }
+let importingDecisions;
+function importDecisions() {
+  if (importingDecisions) return importingDecisions;
+  importingDecisions = (async () => {
+    const flag = storageKey('openband.decisions.imported.v1');
+    try { if (localStorage.getItem(flag)) return true; } catch { /* Storage is optional. */ }
+    const entries = [];
+    for (const [key, values] of Object.entries(decisions)) {
+      if (!/^\d{4}-\d{2}-\d{2}\/(edition|for-you)$/.test(key) || !values || typeof values !== 'object') continue;
+      for (const [id, value] of Object.entries(values)) {
+        if (/^\d+$/.test(id) && ['Read', 'Passed', 'Saved'].includes(value)) entries.push({ key, id, value });
+      }
+    }
+    for (let offset = 0; offset < entries.length; offset += 200) {
+      const batch = {};
+      for (const { key, id, value } of entries.slice(offset, offset + 200)) (batch[key] ??= {})[id] = value;
+      await api('decisions/import', { decisions: batch });
+    }
+    try { localStorage.setItem(flag, '1'); } catch { /* The import is idempotent. */ }
+    return true;
+  })().catch(() => {
+    importingDecisions = null;
+    return false;
+  });
+  return importingDecisions;
+}
+
+function applyEditionDecisions(edition, imported) {
+  if (!edition?.decisions) return;
+  for (const [key, values] of Object.entries(edition.decisions)) {
+    decisions[key] = imported ? values : { ...decisions[key], ...values };
+  }
+  try { localStorage.setItem(storageKey('openband.decisions.v1'), JSON.stringify(decisions)); } catch { /* Keep in memory. */ }
+}
+
 function editionKey(day, personal) { return day + (personal ? '/for-you' : '/edition'); }
 function currentItem(button) {
   const params = pageParams();
-  if (params.article && params.date && (params.story || params.view === 'for-you')) {
+  if (button.closest('.paper-feature, .updates-panel')) return null;
+  if (params.date && (params.story || (params.article && params.view === 'for-you'))) {
     return { key: editionKey(params.date, params.view === 'for-you'), id: params.view === 'for-you' ? params.article : params.story };
   }
-  if (main.querySelector('.lineup') && dial) {
+  if (main.querySelector('.receiver') && dial) {
     const index = button.closest('[data-lineup]')?.dataset.lineup ?? dial.selected;
     return { key: dial.key, id: dial.items[index].id };
   }
 }
-function decide(item, value) {
+async function decide(item, value) {
   if (!item) return;
   try {
-    const latest = localStorage.getItem('openband.decisions.v1');
+    const latest = localStorage.getItem(storageKey('openband.decisions.v1'));
     if (latest) decisions = JSON.parse(latest) || {};
   } catch { /* Use the current in-memory decisions. */ }
+  await api('decisions', { key: item.key, id: Number(item.id), value });
   const log = decisions[item.key] ??= {};
   if (value) log[item.id] = value;
   else delete log[item.id];
-  try { localStorage.setItem('openband.decisions.v1', JSON.stringify(decisions)); } catch { /* Use memory. */ }
+  try { localStorage.setItem(storageKey('openband.decisions.v1'), JSON.stringify(decisions)); } catch { /* Use memory. */ }
 }
 function recordOpened(params) {
   const id = params.view === 'for-you' ? params.article : params.story;
@@ -246,7 +296,7 @@ function recordOpened(params) {
   const opened = new Set(Array.isArray(readingLog[key]) ? readingLog[key] : []);
   opened.add(String(id));
   readingLog[key] = [...opened];
-  try { localStorage.setItem('daymark.opened.v1', JSON.stringify(readingLog)); } catch { /* Keep this visit. */ }
+  try { localStorage.setItem(storageKey('daymark.opened.v1'), JSON.stringify(readingLog)); } catch { /* Keep this visit. */ }
 }
 
 function editionItems(edition, personal) {
@@ -257,12 +307,15 @@ function editionItems(edition, personal) {
   }));
   return edition.stories.map((story) => {
     const lead = story.coverage[0];
-    const coverageHref = locationFor({ date: edition.day, story: story.id });
+    const dossier = locationFor({ date: edition.day, story: story.id });
+    const multi = story.coverage.length > 1;
+    const question = story.coverage.slice(1).find(article => article.question);
+    const articleHref = lead ? articlePath(lead, { date: edition.day, story: story.id, view: 'front-page' }) : dossier;
     return {
       id: story.id, title: story.title, topic: story.topic, excerpt: story.excerpt, credit: story.credit,
-      lead, coverageHref: story.coverage.length > 1 ? coverageHref : '',
+      image: story.image || lead?.image, lead, multi, question, coverageHref: multi ? dossier : '',
       sourceCount: new Set(story.coverage.map((item) => item.publisher)).size,
-      href: lead ? articlePath(lead, { date: edition.day, story: story.id, view: 'front-page' }) : coverageHref,
+      href: multi ? dossier : articleHref,
     };
   });
 }
@@ -275,19 +328,23 @@ function topicTag(topic) {
 function tunedStory() {
   const { items, selected, personal } = dial;
   const item = items[selected];
-  const art = selected === 0 && !personal ? 'receiver' : Object.hasOwn(printForTopic, item.topic) ? printForTopic[item.topic] : 'receiver';
-  const publisher = item.lead?.publisher || item.credit;
-  return `<div class="cover-art cover-${art}" aria-hidden="true"><span class="channel-stamp">CH / ${channelNumber(selected)}</span></div>
+  const art = Object.hasOwn(printForTopic, item.topic) ? printForTopic[item.topic] : 'receiver';
+  const image = httpURL(item.image || item.lead?.image);
+  const publisher = item.credit || item.lead?.publisher;
+  const decision = decisions[dial.key]?.[item.id];
+  const openLabel = item.multi ? 'Explore the story' : 'Read the article';
+  return `<div class="cover-art cover-${art}" aria-hidden="true">${image ? `<img class="lead-image" src="${escape(image.href)}" alt="">` : ''}</div>
     <div class="tuned-copy">
-      <div class="tuned-meta"><span class="on-air">${glyph('wave')} Now tuned</span>${topicTag(item.topic)}</div>
+      <div class="tuned-meta"><span class="on-air">${glyph('wave')} ${personal ? 'Personal pick' : selected === 0 ? 'The lead' : 'From the briefing'}</span>${topicTag(item.topic)}</div>
       <h2>${link(escape(item.title), item.href, '', true, 'tuned-title')}</h2>
       ${item.excerpt && item.excerpt !== item.title ? `<p class="tuned-excerpt">${escape(item.excerpt)}</p>` : ''}
-      <div class="tuned-source">${escape(publisher)}${item.credit && item.credit !== publisher ? ` · Excerpt from ${escape(item.credit)}` : ''}
-        ${item.coverageHref ? link(item.sourceCount > 1 ? `Compare ${plural(item.sourceCount, 'source')}` : 'More coverage', item.coverageHref, 'coverage-link', true) : ''}
-      </div>
-      <div class="tuned-actions">${link('Open story ' + glyph('book'), item.href, 'primary', true, 'open-tuned')}
-      ${item.lead ? bookmark(item.lead) : ''}</div>
+      ${item.question ? link(escape(item.question.question) + ' ' + glyph('next'), articlePath(item.question, { date: dial.day, story: item.id, view: 'front-page' }), 'lead-question', true, 'lead-question') : ''}
+      <div class="tuned-source">${escape(publisher)}${item.multi ? ` · ${plural(item.sourceCount, 'source')}` : ''}${decision ? ` · ${escape(decision)}` : ''}</div>
+      <div class="tuned-actions">${link(openLabel + ' ' + glyph('next'), item.href, 'primary', true, 'open-tuned')}
+      ${item.lead ? bookmark(item.lead) : ''}
+      <button type="button" class="quiet-button" data-action="decide" data-value="${decision ? '' : 'Passed'}">${decision ? 'Undo' : 'Pass'}</button></div>
     </div>`;
+
 }
 
 function tuner() {
@@ -311,6 +368,7 @@ function lineupRow(item, index) {
     <button class="lineup-number" data-action="tune-row" data-position="${index}" aria-label="Tune to ${escape(item.title)}" aria-pressed="${index === dial.selected}"><span>${channelNumber(index)}</span>${glyph('wave')}</button>
     <div class="lineup-story"><div class="lineup-meta">${topicTag(item.topic)}<span class="meta-sep">/</span><span>${escape(item.lead?.publisher || item.credit)}</span>${decision || opened ? `<span class="opened">${escape(decision || 'Opened')}</span>` : ''}</div>
       <h3>${link(escape(item.title), item.href, '', true, `lineup-${item.id}`)}</h3>
+      ${!dial.personal && item.excerpt && item.excerpt !== item.title ? `<p class="brief-excerpt">${escape(item.excerpt)}</p>` : ''}
       ${item.reason ? `<p class="reason">${escape(item.reason)}</p>` : ''}
     </div>
     <div class="lineup-actions">${item.coverageHref ? link(glyph('layers') + ' ' + plural(item.sourceCount, 'source'), item.coverageHref, 'source-count', true) : ''}
@@ -328,9 +386,10 @@ function tune(position) {
   history.replaceState({ ...history.state, tunedId: items[dial.selected].id }, '');
   const receiver = document.querySelector('#tuned-story');
   if (receiver) receiver.innerHTML = tunedStory();
-  document.querySelectorAll('[data-lineup]').forEach((row, i) => {
-    row.classList.toggle('tuned', i === dial.selected);
-    row.querySelector('.lineup-number').setAttribute('aria-pressed', String(i === dial.selected));
+  document.querySelectorAll('[data-lineup]').forEach(row => {
+    const selected = Number(row.dataset.lineup) === dial.selected;
+    row.classList.toggle('tuned', selected);
+    row.querySelector('.lineup-number')?.setAttribute('aria-pressed', String(selected));
   });
   const range = document.querySelector('#tuning');
   if (range) {
@@ -355,35 +414,75 @@ function dateBar(data, day) {
   return `<div class="edition-controls"><label class="date-select">${glyph('calendar')}
     <span>${escape(formatDate(day, { weekday: 'short', month: 'short', day: 'numeric' }))}</span>${glyph('downChevron')}
     <select id="edition-select" aria-label="Browse editions">${dates.map((value) => `<option value="${value}"${value === day ? ' selected' : ''}>${shortDate(value)}</option>`).join('')}</select></label>
-    <details class="options-menu"><summary aria-label="Edition options" title="Edition options">•••</summary>
+    ${pilot ? '' : `<details class="options-menu"><summary aria-label="Edition options" title="Edition options">•••</summary>
       <div class="menu-panel"><button type="button" data-action="refresh" class="quiet-button">${glyph('refresh')} Refresh feeds</button></div>
-    </details></div>`;
+    </details>`}</div>`;
 }
 
-function editionPage(data, params) {
+function featureSection(feature, day) {
+  if (!feature) return '';
+  remember(feature);
+  const href = articlePath(feature, { date: day, view: 'feature' });
+  const art = Object.hasOwn(printForTopic, feature.topic) ? printForTopic[feature.topic] : 'stage';
+  return `<section class="paper-feature" aria-labelledby="feature-title">
+    <div class="feature-art cover-art cover-${art}" aria-hidden="true"></div>
+    <div class="feature-copy"><div class="eyebrow">The long read</div>
+      <h2 id="feature-title">${link(escape(feature.title), href, '', true)}</h2>
+      ${feature.reason ? `<p>${escape(feature.reason)}</p>` : ''}
+      <div class="feature-meta">${escape([feature.author || feature.byline, feature.publisher, feature.minutes && `${feature.minutes} min read`].filter(Boolean).join(' · '))}</div>
+      <div class="tuned-actions">${link('Read the feature ' + glyph('next'), href, 'action-button', true)}${bookmark(feature)}</div>
+    </div></section>`;
+}
+
+function threadRow(thread) {
+  const latest = thread.latest;
+  if (!latest) return '';
+  const href = locationFor({ date: latest.day, story: latest.story_id });
+  return `<article class="thread-row"><div class="eyebrow">${escape(shortDate(latest.day))}${thread.unread ? ' · New development' : ''}</div>
+    <h3>${link(escape(latest.title), href, '', true)}</h3>
+    <p>${escape([thread.title !== latest.title ? thread.title : '', latest.publisher].filter(Boolean).join(' · '))}</p>
+  </article>`;
+}
+
+function editionPage(data, params, following) {
   const { edition } = data;
   const day = edition?.day || params.date || data.today;
   const personal = params.view === 'for-you';
   const title = personal ? 'For <em>you.</em>' : 'The Daily <em>Dial.</em>';
   const items = edition ? editionItems(edition, personal) : [];
   for (const item of items) if (item.lead) remember(item.lead);
-  const key = day + (personal ? '/for-you' : '/edition');
+  const key = editionKey(day, personal);
   const opened = new Set(Array.isArray(readingLog[key]) ? readingLog[key] : []);
-  dial = { key, personal, opened, items, selected: Math.max(0, items.findIndex((item) => item.id === history.state?.tunedId)) };
+  dial = { key, day, personal, opened, items, selected: Math.max(0, items.findIndex((item) => item.id === history.state?.tunedId)) };
   const handled = items.filter(item => decisions[key]?.[item.id]).length;
-  const header = `<header class="issue-header"><div><div class="kicker"><span class="signal-bars" aria-hidden="true"></span>${personal ? 'Personal edition' : 'Morning edition'}</div><h1>${title}</h1></div>
+  const header = `<header class="issue-header paper-header"><div><div class="kicker"><span class="signal-bars" aria-hidden="true"></span>${pilot ? 'Sample edition' : personal ? 'Personal edition' : 'Morning edition'}</div><h1>${title}</h1></div>
     ${dateBar(data, day)}</header><div class="edition-progress" id="edition-progress" role="status" hidden></div>`;
   if (!edition) return header + empty('Off the air', day === data.today ? 'Refresh your feeds to publish today’s edition.' : 'Choose another date to browse a published edition.',
     day === data.today ? '<button type="button" class="primary" data-action="refresh">Refresh feeds</button>' : '');
+  const updates = (following?.threads || []).filter(thread => thread.unread && thread.latest?.day <= day);
+  const after = personal ? '' : `<div class="paper-after">${featureSection(edition.feature, day)}
+    ${updates.length ? `<section class="updates-panel"><div class="lineup-heading"><h2>Since you last read</h2>${link('Following ' + glyph('next'), locationFor({ page: 'following' }), 'subtle-link')}</div>${updates.map(threadRow).join('')}</section>` : ''}</div>`;
+  if (!items.length && !personal && edition.feature) return header + empty('A quiet morning', 'Today’s feature is ready below.') + after;
   if (!items.length) return header + empty(personal ? 'Find your frequency' : 'No stories in this edition', personal ? 'Follow topics or sources to shape your next personal edition.' : 'Choose another edition from the date menu.',
-    personal ? link('Explore sources', locationFor({ page: 'sources' }), 'primary') : '');
+    personal ? link('Explore sources', locationFor({ page: 'sources' }), 'primary') : '') + after;
   const finished = handled === items.length;
-  return header + (finished ? '<section class="empty"><h2>You’re caught up.</h2><p>You’ve finished this lineup.</p></section>' : `<section class="receiver" aria-label="Story receiver"><div id="tuned-story" class="tuned-story" aria-live="polite" aria-atomic="true">${tunedStory()}</div>${tuner()}</section>`) + `
-    <section class="lineup" aria-label="${personal ? 'For You' : 'Edition lineup'}"><header class="lineup-heading">
-      <div><h2>The lineup</h2><span class="lineup-total">${channelNumber(items.length - 1)}</span></div>
-      <div class="lineup-tools"><span class="read-count">${`${handled} / ${items.length} finished`}</span>${items.length > 1 && handled < items.length ? `<button class="action-button" data-action="seek">${glyph('shuffle')} Seek next</button>` : ''}</div>
-    </header>${items.map(lineupRow).join('')}
-    ${personal ? link('Edit your interests', locationFor({ page: 'sources' }), 'subtle-link') : ''}</section>`;
+  const briefs = items.slice(1);
+  return header + `<div class="paper-grid${briefs.length ? '' : ' single-lead'}">
+    <section class="paper-lead receiver" aria-label="Featured story"><div id="tuned-story" class="tuned-story" aria-live="polite" aria-atomic="true">${tunedStory()}</div>${tuner()}</section>
+    ${briefs.length ? `<section class="paper-briefs lineup" aria-label="Other stories"><header class="lineup-heading"><h2>${personal ? 'More picks' : 'The briefing'}</h2><span class="lineup-total">${plural(briefs.length, 'story', 'stories')}</span></header>
+      ${briefs.map((item, i) => lineupRow(item, i + 1)).join('')}</section>` : ''}</div>
+    <section class="paper-end" aria-label="Edition progress"><div><strong>${finished ? 'You’re caught up.' : personal ? 'End of your picks' : 'End of the briefing'}</strong><span>${handled} of ${items.length} finished</span></div>
+    ${!finished && items.length > 1 ? `<button type="button" class="action-button" data-action="seek">${glyph('shuffle')} Seek unread</button>` : ''}
+    ${personal ? link('Edit your interests', locationFor({ page: 'sources' }), 'subtle-link') : ''}</section>${after}`;
+}
+
+function followingPage(data) {
+  return `<div class="management-page following-page"><header class="management-header">
+    <div class="kicker">${glyph('wave')} Your reading</div><h1>Following<em>.</em></h1></header>
+    <section class="updates-panel"><h2>Stories you follow</h2>${data.threads.length ? data.threads.map(threadRow).join('') : empty('Follow a developing story', 'Choose “Follow story” on a story page to keep up with new developments.', link('Browse the edition', locationFor({}), 'action-button'))}</section>
+    ${data.resume.length ? `<section class="updates-panel"><h2>Continue reading</h2>${data.resume.map(item => `<article class="thread-row"><div class="eyebrow">${escape(item.publisher)} · ${Math.round(item.position * 100)}% read</div>
+      <h3>${link(escape(item.title), articlePath(item, { page: 'following' }), '', true)}</h3></article>`).join('')}</section>` : ''}
+  </div>`;
 }
 
 function readerActions(article) {
@@ -416,7 +515,7 @@ function readerExcerpt(article) {
 
 function readerContent(article, result) {
   if (article.full_text) {
-    return { label: `Full text from ${article.publisher}’s feed`, body: `<div class="article-body">${article.body}</div>` };
+    return { label: article.reader_label || `Full text from ${article.publisher}’s feed`, body: `<div class="article-body">${article.body}</div>` };
   }
   if (result?.status === 'ready' && typeof result.html === 'string' && result.html.trim()) {
     const labels = { publisher: 'Article from the publisher', archive: 'Article from an archived copy', feed: 'Article from the feed' };
@@ -445,7 +544,7 @@ function readerBlock(article) {
   const content = readerContent(article);
   return `<div class="reader-block" data-reader="${article.id}">
     <div class="reader-view">
-      <p class="reader-state${article.full_text ? ' sr-only' : ''}" data-reader-status role="status">${escape(content.label)}</p>
+      <p class="reader-state${article.full_text && !article.reader_label ? ' sr-only' : ''}" data-reader-status role="status">${escape(content.label)}</p>
       <div data-reader-content${article.full_text || article.preview ? '' : ' aria-busy="true"'}>${content.body}</div>
     </div>
     ${article.preview && article.resolved ? `<button class="action-button" data-action="continue-reader" data-id="${article.id}">Continue reading in Openband</button>` : ''}
@@ -481,19 +580,6 @@ function storyIntro(story) {
   return `<p class="reading-dek">${escape(story.excerpt)}</p>${story.credit ? `<p class="publisher-credit">Excerpt from ${escape(story.credit)}</p>` : ''}`;
 }
 
-function coverageSection(story, day, inEdition = false) {
-  return `<section class="coverage" aria-label="Coverage">
-    ${inEdition ? '' : '<h2>Coverage</h2>'}
-    ${story.coverage.map((article) => {
-      const href = articlePath(article, { date: day, story: story.id, view: inEdition ? 'front-page' : '' });
-      return `<div class="coverage-article">
-        <span class="publisher-name">${escape(article.publisher)}</span>
-        <h3>${link(escape(article.title), href, '', true, `coverage-${story.id}-${article.id}`)}</h3>
-      </div>`;
-    }).join('')}
-  </section>`;
-}
-
 function readerLayout(content, edition, params) {
   if (!edition) return content;
   const personal = params.view === 'for-you';
@@ -511,23 +597,58 @@ function readerLayout(content, edition, params) {
   </nav>${content}</div>`;
 }
 
-function storyPage(story, edition) {
+function dossierSource(article, story, day, index) {
+  const href = articlePath(article, { date: day, story: story.id });
+  const question = article.question || article.title;
+  const meta = [article.author || article.byline, article.publisher].filter(Boolean);
+  if (/^\d{4}-\d\d-\d\d/.test(article.published || '')) meta.push(shortDate(article.published.slice(0, 10)));
+  return `<a class="source-question" href="${escape(href)}" data-nav data-detail id="coverage-${story.id}-${article.id}">
+    <span class="eyebrow">${escape((article.is_background ? 'Earlier · ' : '') + (article.role || (index === 0 ? 'Lead reporting' : 'Coverage')))}</span>
+    <h3>${escape(question)} ${glyph('next')}</h3>
+    ${article.contribution && article.contribution !== question ? `<p>${escape(article.contribution)}</p>` : ''}
+    ${question !== article.title ? `<span class="source-title">${escape(article.title)}</span>` : ''}
+    <span class="publisher-name">${escape(meta.join(' · '))}</span></a>`;
+}
+
+function evidenceLink(source) {
+  const guide = offline?.guide || '/pilot-dart-field-guide.pdf';
+  const localGuide = pilot && source.url?.split('#')[0] === guide;
+  const url = localGuide ? new URL(source.url, location.href) : httpURL(source.url);
+  if (!url || !/\.pdf$/i.test(url.pathname)) return '';
+  const page = Number(source.page);
+  if (Number.isInteger(page) && page > 0) url.hash = 'page=' + page;
+  return `<a class="source-question" aria-label="${escape(source.title)}" href="${escape(url.href)}"><span class="eyebrow">${localGuide ? 'Field guide' : 'Primary document'}</span>
+    <h3>${escape(source.title)} ${glyph('book')}</h3><span class="publisher-name">${escape([source.publisher, page > 0 ? `Page ${page}` : 'PDF'].filter(Boolean).join(' · '))}</span></a>`;
+}
+
+function storyPage(story, edition, thread) {
   const route = locationFor({ date: edition.day });
-  return `<div class="reading-page story-overview">
-    ${backLink(route, 'Back to edition')}
-    <header class="reading-header">
+  const first = story.coverage[0];
+  const history = thread?.developments || [];
+  const value = decisions[editionKey(edition.day, false)]?.[story.id];
+  return `<article class="reading-page dossier">
+    ${backLink(route, 'Back to the edition')}
+    <header class="reading-header dossier-header">
       <div class="eyebrow">${escape(story.topic)}<span class="middle-dot">·</span>${shortDate(edition.day)}</div>
-      <h1>${escape(story.title)}</h1>
-      ${storyIntro(story)}
-    </header>
-    ${coverageSection(story, edition.day)}
-  </div>`;
+      <h1>${escape(story.title)}</h1>${storyIntro(story)}
+      <div class="tuned-actions">${first ? link('Read the lead reporting ' + glyph('book'), articlePath(first, { date: edition.day, story: story.id }), 'primary', true, 'read-reporting') : ''}
+      ${thread ? `<button type="button" class="action-button" data-action="follow-thread" data-thread="${thread.id}" data-story="${story.id}" aria-pressed="${Boolean(thread.following)}">${glyph('wave')} <span>${thread.following ? 'Following story' : 'Follow story'}</span></button>` : ''}
+      </div></header>
+    <div class="dossier-grid"><section class="dossier-sources"><h2>Inside the story</h2>
+      ${story.coverage.map((article, i) => dossierSource(article, story, edition.day, i)).join('')}
+      ${(story.evidence || []).map(evidenceLink).join('')}</section>
+      ${history.length ? `<aside class="story-history"><h2>Story so far</h2><ol>${history.map(dev => `<li><time datetime="${escape(dev.day)}">${escape(shortDate(dev.day))}</time>
+        ${dev.story_id === story.id ? `<strong>${escape(dev.title)}</strong>` : link(escape(dev.title), locationFor({ date: dev.day, story: dev.story_id }), '', true)}
+        ${dev.publisher ? `<small>${escape(dev.publisher)}</small>` : ''}</li>`).join('')}</ol></aside>` : ''}</div>
+    <div class="edition-decisions"><button class="action-button" data-action="decide" data-value="${value ? '' : 'Read'}">${value ? 'Undo ' + escape(value.toLowerCase()) : 'Mark read'}</button>
+      ${value ? '' : '<button class="quiet-button" data-action="decide" data-value="Passed">Pass</button>'}</div>
+  </article>`;
 }
 
 const readingSizes = { compact: 'Compact', standard: 'Standard', large: 'Large' };
 let readingSize = 'standard';
 try {
-  const saved = localStorage.getItem('daymark.reader.size');
+  const saved = localStorage.getItem(storageKey('daymark.reader.size'));
   if (Object.hasOwn(readingSizes, saved)) readingSize = saved;
 } catch { /* Reading preferences still work for this visit. */ }
 
@@ -582,15 +703,17 @@ function articlePage(article, params, edition) {
   const total = personal ? recommendations.length : (edition?.stories.length ?? 0);
   const nextStory = index >= 0 ? edition.stories[index + 1] : null;
   const next = position < 0 ? null : personal ? recommendations[position + 1] : nextStory?.coverage[0];
+  const nextHref = next && (personal ? articlePath(next, { date: edition.day, view: 'for-you' }) : editionItems(edition, false)[index + 1].href);
   const series = astronomyPicture(article);
   const published = new Date(article.published);
-  const date = article.published && !Number.isNaN(published.getTime())
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(article.published) ? shortDate(article.published)
+    : article.published && !Number.isNaN(published.getTime())
     ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(published) : '';
   const coverage = params.story && params.view !== 'front-page';
   const target = coverage ? locationFor({ date: params.date, story: params.story })
-    : params.page === 'saved' ? locationFor({ page: 'saved' })
+    : ['following', 'saved'].includes(params.page) ? locationFor({ page: params.page })
     : locationFor({ date: params.date, view: params.view === 'for-you' ? params.view : '' });
-  const back = coverage ? 'Back to coverage' : params.page === 'saved' ? 'Back to saved' : 'Back to edition';
+  const back = coverage ? 'Back to the story' : params.page === 'following' ? 'Back to Following' : params.page === 'saved' ? 'Back to saved' : 'Back to edition';
   return `<div class="reading-page" data-size="${readingSize}"${series ? ' data-astronomy' : ''}>
     <div class="reader-location">${backLink(target, personal ? 'Back to For You' : back)}
       ${position >= 0 ? `<span>${personal ? 'For you' : 'Daily dial'} · ${position + 1} of ${total}</span>` : ''}</div>
@@ -598,21 +721,23 @@ function articlePage(article, params, edition) {
       <div class="eyebrow">${series ? 'Astronomy Picture of the Day' : escape(article.topic)}</div>
       <h1>${escape(series ? article.title.replace(/^APOD:\s*(?:\d{4} [A-Za-z]+ \d{1,2} [–—-]\s*)?/i, '') : article.title)}</h1>
       <div class="reader-byline">
+        ${article.author || article.byline ? `<span>${escape(article.author || article.byline)}</span>` : ''}
         ${external(escape(article.publisher), article.url, 'publisher-link') || escape(article.publisher)}
         ${date ? `<time datetime="${escape(article.published)}">${escape(date)}</time>` : ''}${bookmark(article)}${typeControl()}
       </div>
     </header>
+    ${story && params.view === 'front-page' && story.thread_id ? link('Story history and following ' + glyph('layers'), locationFor({ date: params.date, story: story.id }), 'subtle-link', true) : ''}
     ${readerBlock(article)}
     ${position >= 0 ? '<div class="edition-decisions"><button class="action-button" data-action="decide" data-value="Read">Mark read</button><button class="quiet-button" data-action="decide" data-value="Passed">Pass</button></div>' : ''}
     ${story?.coverage.length > 1 ? `<aside class="related-coverage" aria-label="Compare sources">
-      <h2>Compare sources</h2>
+      <h2>Keep exploring this story</h2>
       <ul>${story.coverage.filter((candidate) => candidate.id !== article.id).map((candidate) => `<li>
         <span class="eyebrow">${escape(candidate.publisher)}</span>
-        ${link(escape(candidate.title), articlePath(candidate, { date: params.date, story: params.story, view: params.view }), '', true, `related-${candidate.id}`)}
+        ${link(escape(candidate.question || candidate.title), articlePath(candidate, { date: params.date, story: params.story }), '', true, `related-${candidate.id}`)}
       </li>`).join('')}</ul>
     </aside>` : ''}
     ${next ? `<nav class="next-story" aria-label="Next story"><span class="eyebrow">${personal ? 'Next in For You' : 'Next in this edition'}</span>
-      ${link(escape(personal ? next.title : nextStory.title) + ' ' + glyph('next'), articlePath(next, { date: edition.day, story: nextStory?.id, view: personal ? 'for-you' : 'front-page' }), '', true, 'next-story')}
+      ${link(escape(personal ? next.title : nextStory.title) + ' ' + glyph('next'), nextHref, '', true, 'next-story')}
     </nav>` : position >= 0 && position + 1 === total ? `<nav class="next-story"><span class="eyebrow">End of ${personal ? 'For You' : 'the daily dial'}</span>${backLink(target, back)}</nav>` : ''}
   </div>`;
 }
@@ -666,6 +791,7 @@ function pageStatus(title, content) {
 
 async function render(options = {}) {
   if (!session) return;
+  window.OpenbandReading?.leave();
   const token = ++renderToken;
   pageRequest?.abort();
   readerRequest?.abort();
@@ -685,7 +811,7 @@ async function render(options = {}) {
   navBar(params);
   const articleId = /^\d+$/.test(params.article) ? params.article : '';
   const route = articleId ? 'article' : params.page || (params.story ? 'story' : 'edition');
-  const pageNames = { article: 'Article', edition: 'Edition', saved: 'Saved articles', sources: 'Sources & interests', story: 'Story' };
+  const pageNames = { following: 'Following', article: 'Article', edition: 'Edition', saved: 'Saved articles', sources: 'Sources & interests', story: 'Story' };
   const title = Object.hasOwn(pageNames, route) ? pageNames[route] : pageNames.edition;
   if (options.focus || options.restore || !main.querySelector('h1')) {
     main.innerHTML = pageStatus(title, '<p class="quiet page-loading" role="status">Loading…</p>');
@@ -708,17 +834,35 @@ async function render(options = {}) {
       ]);
       html = readerLayout(articlePage(article, params, issue?.edition), issue?.edition, params);
       displayedArticle = article;
+    } else if (params.page === 'following') {
+      html = followingPage(await get('following'));
     } else if (params.page === 'saved') {
       html = savedPage(await get('saved'));
     } else if (params.page === 'sources') {
       html = sourcesPage(await get('preferences'));
     } else {
-      const data = await get(editionPath);
+      const imported = await importDecisions();
+      const loadUpdates = () => !params.story && !params.view ? get('following').catch(() => null) : null;
+      const editionRequest = get(editionPath);
+      // Selecting a sample date advances its historical clock before checking for updates.
+      const updatesRequest = pilot ? editionRequest.then(loadUpdates) : loadUpdates();
+      const [data, following] = await Promise.all([editionRequest, updatesRequest]);
+      if (token !== renderToken) return;
+      applyEditionDecisions(data.edition, imported);
       const story = params.story && data.edition?.stories.find((item) => item.id === Number(params.story));
-      html = story ? readerLayout(storyPage(story, data.edition), data.edition, params) : editionPage(data, params);
+      if (story) {
+        const thread = story.thread_id ? await get(`threads/${story.thread_id}?through=${encodeURIComponent(data.edition.day)}`) : null;
+        if (token !== renderToken) return;
+        html = storyPage(story, data.edition, thread);
+        if (thread?.following && thread.seen_story_id !== story.id) {
+          api(`threads/${thread.id}/seen`, { story_id: story.id }).catch(() => notify('Couldn’t update your story history.'));
+        }
+      } else if (params.story) {
+        html = empty('Story unavailable', 'This story is not part of the selected edition.', link('Back to the edition', locationFor({ date: params.date }), 'primary'));
+      } else html = editionPage(data, params, following);
     }
     if (token !== renderToken) return;
-    if (articleId) recordOpened(params);
+    if (articleId || params.story) recordOpened(params);
     main.innerHTML = html;
     const heading = main.querySelector('h1');
     if (displayedArticle) {
@@ -751,7 +895,7 @@ async function render(options = {}) {
       if (token !== renderToken) return;
       const focus = options.restore?.focus ? document.getElementById(options.restore.focus) : null;
       if (focus) focus.focus({ preventScroll: true });
-      else if (options.focus && main.querySelector('.reader-layout') && heading) {
+      else if (options.focus && main.querySelector('.reading-page') && heading) {
         heading.tabIndex = -1;
         heading.focus({ preventScroll: true });
       } else if (options.focus) main.focus({ preventScroll: true });
@@ -761,6 +905,7 @@ async function render(options = {}) {
         rail.scrollTop += selected.getBoundingClientRect().bottom - rail.getBoundingClientRect().bottom;
       }
       if (options.restore) window.scrollTo(0, options.restore.scroll || 0);
+      if (displayedArticle) window.OpenbandReading?.open(displayedArticle, api, { restore: options.restore });
     });
     if (!params.page && !params.article && !params.story) {
       if (refreshPromise) refreshDisplay('Checking feeds…');
@@ -829,6 +974,7 @@ async function loadArticleReader(article, token) {
   output.removeAttribute('aria-busy');
   if (result?.status === 'ready') view.parentElement.querySelector('[data-action="continue-reader"]')?.remove();
   showPerspective(article, output);
+  window.OpenbandReading?.contentReady(result?.status === 'ready');
   if (httpURL(result?.archive_url)) {
     const existing = archiveStates.get(article.id);
     if (existing?.status !== 'found' || existing.url !== result.archive_url) {
@@ -932,8 +1078,8 @@ async function updateArticle(article, action, button) {
     if (action === 'save') {
       const { saved } = await api(`articles/${article.id}/save`, { value: !article.saved });
       article.saved = saved;
-      if (saved || decisions[item?.key]?.[item?.id] === 'Saved') decide(item, saved ? 'Saved' : '');
-      if (item && main.querySelector('.lineup')) { await render(); return; }
+      if (item && (saved || decisions[item.key]?.[item.id] === 'Saved')) await decide(item, saved ? 'Saved' : '');
+      if (item && main.querySelector('.receiver')) { await render(); return; }
       notify(saved ? 'Saved for later.' : 'Removed from saved articles.');
       const params = pageParams();
       if (params.page === 'saved' && !params.article) {
@@ -960,7 +1106,18 @@ async function updateArticle(article, action, button) {
   }
 }
 
+main.addEventListener('error', event => {
+  if (event.target instanceof HTMLImageElement && event.target.classList.contains('lead-image')) event.target.remove();
+}, true);
+
 document.addEventListener('keydown', (event) => {
+  if (dial?.items.length && ['ArrowRight', 'ArrowLeft'].includes(event.key) &&
+      !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+      !event.target.closest('input, textarea, select, details[open], dialog, [contenteditable="true"]')) {
+    event.preventDefault();
+    tune(dial.selected + (event.key === 'ArrowRight' ? 1 : -1));
+    return;
+  }
   if (event.key !== 'Escape') return;
   const menu = event.target.closest('.options-menu[open]');
   if (menu) {
@@ -977,13 +1134,12 @@ document.addEventListener('click', async (event) => {
   if (anchor && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     const url = anchor.getAttribute('href');
-    const canonical = (path) => new URL(path, location.origin).searchParams;
     const lineupRow = anchor.closest('[data-lineup]');
     if (lineupRow && dial) history.replaceState({ ...history.state, tunedId: dial.items[Number(lineupRow.dataset.lineup)].id }, '');
     const back = history.state?.back;
     if (anchor.hasAttribute('data-back') && back) {
-      const expected = canonical(url);
-      const prior = canonical(back);
+      const expected = routeQuery(url);
+      const prior = routeQuery(back);
       if (['page', 'story', 'article', 'view'].every((key) => prior.get(key) === expected.get(key)) &&
           (!prior.has('date') || prior.get('date') === expected.get('date'))) {
         history.back();
@@ -991,7 +1147,7 @@ document.addEventListener('click', async (event) => {
       }
     }
     if (anchor.hasAttribute('data-back')) {
-      const target = canonical(url);
+      const target = routeQuery(url);
       if (!target.has('page') && !target.has('story') && !target.has('article')) {
         const saved = history.state?.editionReturn;
         const params = pageParams();
@@ -1007,6 +1163,15 @@ document.addEventListener('click', async (event) => {
   if (!button || button.disabled) return;
   const action = button.dataset.action;
   try {
+    if (action === 'follow-thread') {
+      button.disabled = true;
+      const value = button.getAttribute('aria-pressed') !== 'true';
+      const result = await api(`threads/${Number(button.dataset.thread)}/follow`, { following: value, story_id: Number(button.dataset.story) });
+      button.setAttribute('aria-pressed', String(result.following));
+      button.querySelector('span').textContent = result.following ? 'Following story' : 'Follow story';
+      notify(result.following ? 'Future developments will appear in Following.' : 'Story removed from Following.');
+      return;
+    }
     if (action === 'continue-reader') {
       button.disabled = true;
       button.textContent = 'Loading article…';
@@ -1021,9 +1186,10 @@ document.addEventListener('click', async (event) => {
     }
     if (action === 'decide') {
       const item = currentItem(button);
-      decide(item, button.dataset.value);
+      button.disabled = true;
+      await decide(item, button.dataset.value);
       const params = pageParams();
-      if (params.article) return nav(locationFor({ date: params.date, view: params.view === 'for-you' ? 'for-you' : '' }));
+      if (params.article || params.story) return nav(locationFor({ date: params.date, view: params.view === 'for-you' ? 'for-you' : '' }));
       return render();
     }
     if (action === 'seek' || action === 'tune-row') {
@@ -1044,7 +1210,7 @@ document.addEventListener('click', async (event) => {
       for (const option of menu.querySelectorAll('[data-size]')) option.setAttribute('aria-pressed', option === button);
       menu.open = false;
       menu.querySelector('summary').focus();
-      try { localStorage.setItem('daymark.reader.size', readingSize); } catch { /* Keep the in-memory choice. */ }
+      try { localStorage.setItem(storageKey('daymark.reader.size'), readingSize); } catch { /* Keep the in-memory choice. */ }
       return;
     }
     if (action === 'retry-page') return await render({ focus: true });
@@ -1084,7 +1250,7 @@ document.addEventListener('click', async (event) => {
   } catch (error) {
     notify(error.message);
   } finally {
-    if (['topic', 'sign-out', 'retry-session'].includes(action)) button.disabled = false;
+    if (['topic', 'sign-out', 'retry-session', 'decide', 'follow-thread'].includes(action)) button.disabled = false;
   }
 });
 
@@ -1166,4 +1332,15 @@ document.addEventListener('submit', async (event) => {
 });
 
 window.addEventListener('popstate', (event) => render({ restore: event.state || { scroll: 0 } }));
+if (offline) {
+  document.querySelector('.skip').addEventListener('click', event => {
+    event.preventDefault();
+    main.focus();
+    main.scrollIntoView();
+  });
+}
+if (pilot) {
+  for (const brand of document.querySelectorAll('.brand, .footer-brand')) brand.href = locationFor();
+  footerSources.href = locationFor({ page: 'sources' });
+}
 loadSession();

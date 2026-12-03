@@ -1,0 +1,24 @@
+.evidence-open { overflow: hidden; }
+.evidence-viewer {
+  width: min(66rem, 96vw);
+  max-width: none;
+  max-height: 94vh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line, #677165);
+  border-radius: .5rem;
+  background: var(--surface, #17241e);
+  color: var(--ink, #f1f0df);
+}
+.evidence-viewer::backdrop { background: rgb(8 15 11 / 80%); }
+.evidence-viewer header, .evidence-viewer footer, .evidence-viewer > p { padding: .85rem 1rem; }
+.evidence-viewer header { display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
+.evidence-viewer header button { flex-shrink: 0; }
+.evidence-viewer h2 { margin: .35rem 0 0; font: 500 clamp(1.1rem, 2.8vw, 1.65rem)/1.2 var(--serif, Georgia, serif); }
+.evidence-viewer iframe { display: block; width: 100%; height: min(69vh, 58rem); border: 0; background: #eee; }
+.evidence-viewer footer { border-top: 1px solid var(--line); font-size: .875rem; }
+.evidence-viewer footer a { color: var(--lime, #e1da8b); }
+@media (max-width: 440px) {
+  .evidence-viewer header { align-items: flex-start; flex-direction: column; gap: .5rem; }
+  .evidence-viewer iframe { height: 57vh; }
+}

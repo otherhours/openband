@@ -1,6 +1,12 @@
 # Openband
 
-Tune through your morning news. Openband is a personal news reader by Otherhours. The Daily Dial groups coverage into a dated edition you can browse one story at a time.
+Openband is a personal daily paper by Otherhours. Read the morning briefing, open the reporting and evidence behind a lead, and follow a story into future editions. Longer features come from a separate four-week pool of full-feed articles. Each dated edition has a finish line.
+
+### Try the sample paper
+
+Choose **Explore sample editions** on the sign-in screen or open `/?demo=1`. Three historical issues follow the DART mission across September and October 2022. Start on September 27, follow the lead, open the field guide, and use the edition date menu to advance to October 12. The samples load without a Supabase account. Their bookmarks, follows and reading positions stay in a separate browser-local collection.
+
+To run the sample locally, use `python3 -m http.server 8000 --directory web` and open `http://localhost:8000/?demo=1`.
 
 Cloudflare Pages serves the web app and forwards its same-origin `/api/*` requests.
 One Supabase Edge Function handles sign-in, edition publishing, reading, feedback,
@@ -24,7 +30,10 @@ Existing installations use the original `daymark` service names and `DAYMARK_*` 
    the initial list of feeds, interests, and archive publishers. Then apply
    `supabase/migrations/20261129145306_expand_daymark_feed_defaults.sql` to add
    the expanded feed list. Apply `supabase/migrations/20261130094436_reader_preference.sql`
-   before deploying the Edge Function to enable the shopping-deal preference.
+   to enable the shopping-deal preference. For the daily paper release, apply
+   `supabase/migrations/20261203010000_editorial.sql` followed by
+   `supabase/migrations/20261203020000_continuity.sql`, then deploy the Edge Function and the Pages build in that order.
+   Earlier editions keep their original stories and links. The next newly published edition uses the new selection rules.
 2. Enable login and set a generated password for the dedicated `daymark_app`
    database role created by the migration. Use the project's transaction pooler URL with
    that role and TLS for `DAYMARK_DATABASE_URL`. A pooler username ends in

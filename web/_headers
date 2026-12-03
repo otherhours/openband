@@ -1,4 +1,8 @@
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: http:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: http:; font-src 'self'; object-src 'none'; frame-src 'self' https://assets.science.nasa.gov https://www.nasa.gov https://www.govinfo.gov https://pubs.usgs.gov https://assets.publishing.service.gov.uk; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
+
+/pilot-dart-field-guide.pdf
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; frame-ancestors 'self'

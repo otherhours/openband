@@ -68,3 +68,17 @@ build-pages:
   artifacts:
     paths: [dist/]
     expire_in: 1 day
+
+verify-reading:
+  stage: verify
+  image: mcr.microsoft.com/playwright:v1.56.1-noble
+  variables:
+    OPENBAND_BROWSER_TOOLS: /tmp/openband-browser
+  script:
+    - npm install --prefix "$OPENBAND_BROWSER_TOOLS" --no-save --ignore-scripts --no-audit --no-fund playwright@1.56.1
+    - node scripts/build-pages.mjs
+    - node scripts/ci/check-reading.mjs
+  artifacts:
+    when: always
+    paths: [reading-checks/]
+    expire_in: 3 days

@@ -146,6 +146,8 @@ export function linkAppearance(today: Appearance, prior: Appearance[]) {
 }
 
 export async function linkEditionThreads(sql: Tx, day: string) {
+  // An operator can split a timeline. Serialize membership reads and writes with that correction.
+  await sql`select pg_advisory_xact_lock(hashtext('openband-thread-membership')::bigint)`;
   const entries = await sql<(Appearance & { day: string })[]>`
     select st.id, st.day, st.topic, coalesce(ts.thread_id, st.id) as thread_id,
       json_agg(json_build_object('id', a.id, 'title', a.title, 'publisher', a.publisher) order by sa.position) as sources
@@ -223,6 +225,7 @@ export async function updateThread(
   action: "follow" | "unfollow" | "seen",
 ) {
   return await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtext('openband-thread-membership')::bigint)`;
     const [reference] = await tx<{ day: string; story_id: number }[]>`
       select st.day, st.id as story_id from daymark.thread_story here
       join daymark.story at_story on at_story.id=here.story_id

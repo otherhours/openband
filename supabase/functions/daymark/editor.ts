@@ -7,10 +7,15 @@ import {
   publicationWindow,
   sourceNote,
 } from "./editor_rank.ts";
-import type { EditorialArticle, EditorialFeedback } from "./editor_rank.ts";
+import type {
+  EditorialArticle,
+  EditorialFeedback,
+  ReportingSource,
+} from "./editor_rank.ts";
 import { database } from "./storage.ts";
 import { type FeatureCandidate, featurePick } from "./feature.ts";
 import { linkEditionThreads } from "./continuity.ts";
+import { BACKGROUND_DAYS, backgroundPick } from "./background.ts";
 
 export { currentDay, isEditionDay } from "./editor_rank.ts";
 
@@ -72,6 +77,34 @@ export async function publish(
       );
       const topics = new Set(followed.map(({ topic }) => topic));
 
+      const leadStory = front[0];
+      const search = (leadStory?.lead.title.match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+        .slice(0, 30).join(" | ");
+      const history = search
+        ? await sql<ReportingSource[]>`
+        with search as (select to_tsquery('simple', ${search}) as terms)
+        select a.id, a.title, a.excerpt, a.publisher, a.domain, a.topic, a.published, a.resolved
+        from daymark.article a cross join search
+        where a.topic = ${leadStory.lead.topic} and a.resolved = 1
+          and a.published >= ${
+          timestamp(new Date(cutoff - BACKGROUND_DAYS * 86400000))
+        }
+          and a.published < ${timestamp(from)}
+          and to_tsvector('simple', a.title) @@ search.terms
+          and exists(select 1 from daymark.article_feed af join daymark.feed f on f.id = af.feed_id
+            where af.article_id = a.id and f.enabled = 1)
+          and not exists(select 1 from daymark.feedback f where f.article_id = a.id and f.value = -1)
+        order by ts_rank(to_tsvector('simple', a.title), search.terms) desc, a.published desc, a.id
+        limit 96`
+        : [];
+      const background = backgroundPick(
+        leadStory?.coverage ?? [],
+        history,
+        cutoff,
+        from.getTime(),
+      );
+      if (background) shown.add(String(background.id));
+
       // Keep one rolling shelf of complete feed pieces. A piece already picked
       // for a previous issue or marked down by the owner has had its turn.
       const shelf = await sql<FeatureCandidate[]>`
@@ -96,14 +129,18 @@ export async function publish(
         )
         select a.id, a.url, a.title, a.excerpt, a.publisher, a.topic, a.body, r.following
         from ranked r join daymark.article a on a.id = r.id
-        order by r.per_source, r.following desc, r.interest desc, r.published desc, r.id
+        order by (r.id::text = coalesce((select value from daymark.config where key = ${
+        "feature:" + day
+      }), '')) desc,
+          r.per_source, r.following desc, r.interest desc, r.published desc, r.id
         limit 24
       `;
       const cover = front.flatMap((story) => story.coverage);
       const distinctShelf = distinctReports<
-        EditorialArticle | FeatureCandidate
+        ReportingSource | FeatureCandidate
       >([
         ...cover,
+        ...(background ? [background] : []),
         ...shelf,
       ]).filter((article): article is FeatureCandidate => "body" in article);
       const feature = featurePick(distinctShelf, topics);
@@ -128,6 +165,7 @@ export async function publish(
         question: string;
         role: string;
         contribution: string | null;
+        is_background: boolean;
       }[] = [];
       for (const [index, { lead, coverage }] of front.entries()) {
         const attribution = coverage.find(({ excerpt }) => excerpt) ?? lead;
@@ -138,12 +176,16 @@ export async function publish(
                 ${attribution.publisher}, ${lead.topic}, ${image})
         returning id
       `;
-        for (const [position, article] of coverage.entries()) {
+        const sources = index === 0 && background
+          ? [...coverage, background]
+          : coverage;
+        for (const [position, article] of sources.entries()) {
           linkedArticles.push({
             story_id: story.id,
             position: position + 1,
             article_id: article.id,
             ...sourceNote(article, position === 0),
+            is_background: article === background,
           });
         }
       }
