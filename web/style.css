@@ -605,3 +605,18 @@ a.source-question:hover h3, .source-question a:hover, .thread-row a:hover { colo
   #navigation a { gap: 3px; font-size: .75rem; }
   .paper-briefs .lineup-actions { flex-direction: column; }
 }
+
+.intro { display: grid; grid-template-columns: 1.08fr 1fr; gap: clamp(32px, 6vw, 96px); align-items: center; padding-block: clamp(48px, 8vw, 110px); }
+.intro-copy h1 { margin: 20px 0; font: 500 clamp(3.5rem, 6.8vw, 6.6rem)/.98 var(--serif); letter-spacing: -.055em; }
+.intro-copy h1 em { color: var(--lime); }
+.intro-deck { max-width: 39ch; color: var(--soft); font-size: clamp(1.05rem, 1.5vw, 1.25rem); }
+.intro-actions { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; margin-top: 28px; }
+.intro-actions a:last-child { text-decoration: underline; text-underline-offset: .25em; }
+.intro-paper { display: block; background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--lime); }
+.intro-dateline { display: flex; justify-content: space-between; padding: 14px 22px; font: .75rem var(--mono); color: var(--soft); }
+.intro-art { aspect-ratio: 2.45; background-size: cover; background-position: center; }
+.intro-story { padding: 22px; }
+.intro-story h2 { margin: 8px 0 12px; font: 500 clamp(2rem, 3.4vw, 3.25rem)/1.04 var(--serif); letter-spacing: -.035em; }
+.intro-story > p:last-child { color: var(--soft); }
+.intro-paper:hover h2 { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .13em; }
+@media (max-width: 720px) { .intro { grid-template-columns: 1fr; padding-block: 38px; } }

@@ -1,4 +1,6 @@
 const main = document.querySelector('#main');
+const introMarkup = main.innerHTML;
+const atFrontDoor = () => !['page', 'article', 'story', 'date', 'view'].some(key => new URLSearchParams(location.search).has(key));
 const navigation = document.querySelector('#navigation');
 const footerSources = document.querySelector('#footer-sources');
 const toast = document.querySelector('#toast');
@@ -151,6 +153,10 @@ async function loadSession() {
     }
     session = state;
   } catch (error) {
+    if (!pilot && atFrontDoor()) {
+      main.innerHTML = introMarkup;
+      return;
+    }
     if (error.status === 404) {
       session = { enabled: false, authenticated: false };
     } else {
@@ -808,12 +814,14 @@ async function render(options = {}) {
   if (signedOut) {
     navigation.innerHTML = '';
     document.querySelector('#header-utility').replaceChildren();
-    main.innerHTML = signInPage(options.signInMessage);
-    document.title = 'Sign in · Openband';
+    const intro = atFrontDoor() && !options.signInMessage;
+    main.innerHTML = intro ? introMarkup : signInPage(options.signInMessage);
+    document.title = intro ? 'Openband · The daily paper' : 'Sign in · Openband';
     if (options.focus) main.focus({ preventScroll: true });
     if (options.focus || options.restore) window.scrollTo(0, 0);
     return;
   }
+  if (pageParams().page === 'sign-in') history.replaceState(history.state, '', '/');
   const params = pageParams();
   navBar(params);
   const articleId = /^\d+$/.test(params.article) ? params.article : '';
