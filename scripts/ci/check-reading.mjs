@@ -37,7 +37,18 @@ try {
         await route.fulfill({ status: 404, body: 'Missing ' + url.pathname });
       }
     });
-    await page.goto(origin + '/?demo=1');
+    await page.route(origin + '/api/auth/session', route => route.fulfill({
+      json: { enabled: true, authenticated: false },
+    }));
+    await page.goto(origin);
+    await page.locator('#intro-title').waitFor();
+    assert.equal(await page.locator('#sign-in').count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.screenshot({ path: 'reading-checks/intro-' + width + '.png', fullPage: true });
+    await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+    await page.locator('#sign-in-email').waitFor();
+    await page.goBack();
+    await page.getByRole('link', { name: 'Read a sample edition', exact: true }).click();
     await page.locator('#tuned-title').waitFor();
     assert.match(await page.locator('#tuned-title').innerText(), /DART/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
