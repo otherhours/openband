@@ -129,6 +129,50 @@
     if (anchor?.isConnected) anchor.focus({ preventScroll: true });
   }
 
+  // A vector transcription of the bundled single-page guide, for browsers without a PDF viewer.
+  function fieldGuidePage() {
+    const page = document.createElement('figure');
+    page.className = 'evidence-page';
+    page.tabIndex = 0;
+    page.setAttribute('aria-label', 'Field guide, page 1');
+    page.innerHTML = `<svg viewBox="0 0 405 525" role="img" aria-labelledby="guide-title guide-description" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif" fill="#1c3028">
+      <title id="guide-title">Timing a moonlet</title>
+      <desc id="guide-description">Openband field notes, September 27, 2022. DART approaches Dimorphos, about 160 metres across, which orbits Didymos, about 780 metres across. A schematic light curve shows the pair’s combined brightness dipping at two successive passages. The time between dips of the same kind marks one orbit. Comparing the interval before and after impact reveals a change in the orbital period. The geometry and timing illustrations are based on pages 10 and 13 of NASA’s November 2021 planetary defense briefing.</desc>
+      <rect width="405" height="525" fill="#f7f4e6"/>
+      <text x="24" y="27" font-size="9.75" font-weight="bold" letter-spacing="1.5">OPENBAND</text>
+      <text x="381" y="27" text-anchor="end" font-size="7.5" letter-spacing=".75">FIELD NOTES / 27 SEP 2022</text>
+      <path d="M24 36.75 H381" stroke="#53654c" stroke-width=".75"/>
+      <text x="22.5" y="78.75" font-family="Georgia, serif" font-size="34.5">Timing a moonlet</text>
+      <text x="24.75" y="100.5" font-size="10.5">The camera’s last frame confirms the hit. A second clock
+        <tspan x="24.75" dy="15">on Earth can tell whether Dimorphos changed its orbit.</tspan></text>
+      <rect x="24" y="134.25" width="357" height="142.5" rx="2.25" fill="#20382e"/>
+      <text x="35.25" y="148.5" fill="#cfdaac" font-size="6.75" letter-spacing=".75">THE TARGET SYSTEM / SCHEMATIC VIEW</text>
+      <ellipse cx="225" cy="207" rx="107.25" ry="32.25" fill="none" stroke="#77927f" stroke-width=".75" stroke-dasharray="2.25 3"/>
+      <circle cx="225" cy="207" r="25.5" fill="#95a28d"/>
+      <circle cx="117.75" cy="207" r="5.25" fill="#f0d05d"/>
+      <path d="M41.25 234 101.25 213 M94.5 211.5 101.25 213 97.5 218.25" fill="none" stroke="#eed065" stroke-width="1.5"/>
+      <text x="36" y="246.75" fill="#ead475" font-size="8.25">DART approach</text>
+      <path d="M117 198 108.75 173.25 H64.5 M242.25 187.5 258 167.25 H292.5" fill="none" stroke="#c7d1b7" stroke-width=".75"/>
+      <g fill="#f7f4e6" font-size="9"><text x="49.5" y="168">Dimorphos</text><text x="262.5" y="162.75">Didymos</text></g>
+      <text x="36.75" y="263.25" fill="#d6dfcc" font-size="7.5">Approximate diameters: Dimorphos 160 m / Didymos 780 m</text>
+      <text x="24" y="305.25" font-family="Georgia, serif" font-size="17.25">Use the return of a shadow</text>
+      <text x="24" y="323.25" font-size="9.75">The pair’s combined brightness dips during some passages.
+        <tspan x="24" dy="15">Time the interval between repeated events of the same kind.</tspan></text>
+      <rect x="24" y="351.75" width="357" height="70.5" fill="#e9ead8"/>
+      <path d="M39 368.25 H69 C75.75 368.25 77.25 393.75 88.5 393.75 S101.25 368.25 108 368.25 H252 C258.75 368.25 260.25 393.75 271.5 393.75 S284.25 368.25 291 368.25 H365.25" fill="none" stroke="#355941" stroke-width="1.875"/>
+      <path d="M88.5 400.5 V410.25 M88.5 406.5 H271.5 M271.5 400.5 V410.25" fill="none" stroke="#657555" stroke-width=".75"/>
+      <rect x="144.75" y="398.25" width="71.25" height="16.5" fill="#e9ead8"/>
+      <text x="160" y="409.5" fill="#36563d" font-size="7.5">ONE ORBIT</text>
+      <text x="24" y="439.5" font-size="9">Compare the interval before and after impact. The curve above
+        <tspan x="24" dy="13.5">illustrates timing only. Its depth and shape are schematic.</tspan></text>
+      <path d="M24 468.75 H381" stroke="#9da58b" stroke-width=".75"/>
+      <text x="24" y="485.25" font-size="7.5"><tspan font-weight="bold">Openband illustration, based on NASA’s November 2021 planetary defense briefing.</tspan>
+        <tspan x="24" dy="12.75">Pages 10 and 13 show the mission geometry and the light-curve measurement.</tspan>
+        <tspan x="24" dy="12.75">The September 27 edition links to the original briefing.</tspan></text>
+    </svg>`;
+    return page;
+  }
+
   function showEvidence(anchor, url, addHistory) {
     if (current) save(current);
     closeEvidence();
@@ -149,9 +193,11 @@
       frame.referrerPolicy = 'no-referrer';
       frame.src = url.href;
       dialog.querySelector('footer').before(frame);
+    } else if (isCompanion) {
+      dialog.querySelector('footer').before(fieldGuidePage());
     } else {
       const note = document.createElement('p');
-      note.textContent = publisher || isCompanion ? 'Your browser opens this document in its PDF reader.' : 'This document is available from the publisher.';
+      note.textContent = publisher ? 'Your browser opens this document in its PDF reader.' : 'This document is available from the publisher.';
       dialog.querySelector('footer').before(note);
     }
     const back = () => history.state?.sourceDocument === url.href ? history.back() : closeEvidence();

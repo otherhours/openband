@@ -16,6 +16,9 @@
 .evidence-viewer header button { flex-shrink: 0; }
 .evidence-viewer h2 { margin: .35rem 0 0; font: 500 clamp(1.1rem, 2.8vw, 1.65rem)/1.2 var(--serif, Georgia, serif); }
 .evidence-viewer iframe { display: block; width: 100%; height: min(69vh, 58rem); border: 0; background: #eee; }
+.evidence-page { margin: 0; max-height: 69vh; overflow: auto; overscroll-behavior: contain; background: #202521; }
+.evidence-page svg { display: block; width: min(100%, 49rem); height: auto; margin-inline: auto; }
+.evidence-page:focus-visible { outline: 2px solid var(--lime, #e4db8c); outline-offset: -2px; }
 .evidence-viewer footer { border-top: 1px solid var(--line); font-size: .875rem; }
 .evidence-viewer footer a { color: var(--lime, #e1da8b); }
 @media (max-width: 440px) {
