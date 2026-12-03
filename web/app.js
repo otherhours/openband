@@ -329,12 +329,19 @@ function tunedStory() {
   const { items, selected, personal } = dial;
   const item = items[selected];
   const art = Object.hasOwn(printForTopic, item.topic) ? printForTopic[item.topic] : 'receiver';
-  const image = httpURL(item.image || item.lead?.image);
+  const image = !offline && httpURL(item.image || item.lead?.image);
+  const photo = image && item.lead?.image === image.href ? item.lead : null;
+  const creditURL = photo && httpURL(photo.image_source);
+  const credit = photo?.image_credit && creditURL
+    ? external(escape(photo.image_credit), creditURL.href, 'publisher-link')
+    : escape(photo?.image_credit || '');
+  const caption = photo && [escape(photo.image_caption || ''), credit].filter(Boolean).join(' · ');
   const publisher = item.credit || item.lead?.publisher;
   const decision = decisions[dial.key]?.[item.id];
   const openLabel = item.multi ? 'Explore the story' : 'Read the article';
   return `<div class="cover-art cover-${art}" aria-hidden="true">${image ? `<img class="lead-image" src="${escape(image.href)}" alt="">` : ''}</div>
     <div class="tuned-copy">
+      ${caption ? `<p class="publisher-credit" data-image-caption>${caption}</p>` : ''}
       <div class="tuned-meta"><span class="on-air">${glyph('wave')} ${personal ? 'Personal pick' : selected === 0 ? 'The lead' : 'From the briefing'}</span>${topicTag(item.topic)}</div>
       <h2>${link(escape(item.title), item.href, '', true, 'tuned-title')}</h2>
       ${item.excerpt && item.excerpt !== item.title ? `<p class="tuned-excerpt">${escape(item.excerpt)}</p>` : ''}
@@ -614,7 +621,7 @@ function evidenceLink(source) {
   const guide = offline?.guide || '/pilot-dart-field-guide.pdf';
   const localGuide = pilot && source.url?.split('#')[0] === guide;
   const url = localGuide ? new URL(source.url, location.href) : httpURL(source.url);
-  if (!url || !/\.pdf$/i.test(url.pathname)) return '';
+  if (!url || (!localGuide && !/\.pdf$/i.test(url.pathname))) return '';
   const page = Number(source.page);
   if (Number.isInteger(page) && page > 0) url.hash = 'page=' + page;
   return `<a class="source-question" aria-label="${escape(source.title)}" href="${escape(url.href)}"><span class="eyebrow">${localGuide ? 'Field guide' : 'Primary document'}</span>
@@ -1107,7 +1114,10 @@ async function updateArticle(article, action, button) {
 }
 
 main.addEventListener('error', event => {
-  if (event.target instanceof HTMLImageElement && event.target.classList.contains('lead-image')) event.target.remove();
+  if (event.target instanceof HTMLImageElement && event.target.classList.contains('lead-image')) {
+    event.target.closest('.tuned-story')?.querySelector('[data-image-caption]')?.remove();
+    event.target.remove();
+  }
 }, true);
 
 document.addEventListener('keydown', (event) => {
