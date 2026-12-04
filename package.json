@@ -6,7 +6,7 @@
     "build": "node scripts/build-pages.mjs && node scripts/build-sample.mjs"
   },
   "devDependencies": {
-    "astro": "7.3.6"
+    "astro": "7.4.14"
   },
   "type": "module"
 }

@@ -91,7 +91,7 @@
   "workspace": {
     "packageJson": {
       "dependencies": [
-        "npm:astro@7.3.6"
+        "npm:astro@7.4.14"
       ]
     }
   }
