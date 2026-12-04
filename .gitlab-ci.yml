@@ -100,7 +100,6 @@ build-pages:
   dependencies: []
   script:
     - npm --prefix scripts/ci audit --audit-level=high
-    - node --check web/app.js
     - rm -rf dist
     - npm ci --no-audit --no-fund
     - npm audit --audit-level=high

@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const output = join(process.cwd(), 'dist');
-for (const file of ['app.js', 'style.css', 'mark.svg', '_headers', '_routes.json']) {
+for (const file of ['style.css', 'mark.svg', '_headers', '_routes.json']) {
   assert.deepEqual(await readFile(join(output, file)), await readFile(join('web', file)), file);
 }
 assert.match(await readFile(join(output, 'index.html'), 'utf8'), /Read a sample edition/);
-assert.match(await readFile(join(output, 'app.html'), 'utf8'), /src="\/app.js"/);
+assert.match(await readFile(join(output, 'app.html'), 'utf8'), /<script type="module" src="\/_astro\/[^"]+\.js"/);
 const routes = JSON.parse(await readFile(join(output, '_routes.json'), 'utf8'));
 assert.ok(routes.include.includes('/api/*'));
 const { default: worker } = await import(pathToFileURL(join(output, '_worker.js')));
