@@ -27,7 +27,7 @@ try {
         errors.push('Public sample requested a private endpoint: ' + url.pathname);
         return route.abort();
       }
-      const file = resolve(files, '.' + (url.pathname === '/' ? '/index.html' : url.pathname));
+      const file = resolve(files, '.' + (url.pathname === '/' ? '/index.html' : url.pathname === '/app' ? '/app.html' : url.pathname));
       assert.ok(file.startsWith(files + '/'));
       try {
         const body = await readFile(file);
@@ -57,7 +57,7 @@ try {
       await page.route(origin + '/api/**', signedIn);
       const pending = page.waitForRequest(origin + '/api/following');
       try {
-        await page.goto(origin, { waitUntil: 'domcontentloaded' });
+        await page.goto(origin + '/app', { waitUntil: 'domcontentloaded' });
         await pending;
         await page.getByRole('heading', { name: 'No stories in this edition' }).waitFor({ timeout: 5000 });
       } finally {
@@ -70,14 +70,22 @@ try {
     }));
     await page.goto(origin);
     await page.locator('#intro-title').waitFor();
+    assert.equal(await page.locator('script[src="/app.js"]').count(), 0);
+    await page.goto(origin + '/?page=saved');
+    await page.locator('#sign-in-email').waitFor();
+    assert.equal(page.url(), origin + '/app?page=saved');
+    await page.goto(origin);
     assert.equal(await page.locator('#sign-in').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.screenshot({ path: 'reading-checks/intro-' + width + '.png', fullPage: true });
-    await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+    await page.locator('.intro-actions').getByRole('link', { name: 'Open the app', exact: true }).click();
     await page.locator('#sign-in-email').waitFor();
     await page.goBack();
     await page.getByRole('link', { name: 'Read a sample edition', exact: true }).click();
     await page.locator('#tuned-title').waitFor();
+    assert.equal(new URL(page.url()).pathname, '/app');
+    assert.match(await page.locator('.tuned-story .cover-art').evaluate(el => getComputedStyle(el).backgroundImage), /art\/space\.webp/);
+    assert.equal(await page.locator('.cover-art img').count(), 0);
     assert.match(await page.locator('#tuned-title').innerText(), /DART/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.screenshot({ path: 'reading-checks/today-' + width + '.png', fullPage: true });

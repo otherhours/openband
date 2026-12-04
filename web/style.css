@@ -374,7 +374,6 @@ select option { color: var(--text); background: var(--inset); }
   object-fit: cover;
   overflow: hidden;
 }
-.paper-lead .cover-art > img.lead-image { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .paper-lead .channel-stamp { position: absolute; left: 0; bottom: 0; margin: 12px; padding: 4px 7px; font-size: .66rem; }
 .paper-lead .tuned-copy { padding: clamp(18px, 2vw, 27px) 0 0; background: transparent; }
 .paper-lead .tuned-copy h2 {
@@ -620,3 +619,9 @@ a.source-question:hover h3, .source-question a:hover, .thread-row a:hover { colo
 .intro-story > p:last-child { color: var(--soft); }
 .intro-paper:hover h2 { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .13em; }
 @media (max-width: 720px) { .intro { grid-template-columns: 1fr; padding-block: 38px; } }
+
+.reader-guide { border-top: 1px solid var(--rule); padding: 32px 0 54px; }
+.reader-guide h2 { font: 500 2rem/1.15 var(--serif); }
+.reader-guide dl { max-width: 65ch; }
+.reader-guide dt { margin-top: 20px; font-weight: 650; }
+.reader-guide dd { margin: 4px 0 0; color: var(--soft); }
