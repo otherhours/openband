@@ -8,8 +8,9 @@ const read = name => readFile(new URL(name.replace(/^\//, ''), web), 'utf8');
 const binary = name => readFile(new URL(name.replace(/^\//, ''), web));
 const inlineScript = source => '<script>\n' + source.replace(/<\/script/gi, '<\\/script') + '\n</script>';
 
-const [template, paperModule, classicModule, pdf, mark, fontLicense] = await Promise.all([
-  read('app.html'), read('pilot-editions.js'), read('pilot-frankenstein.js'),
+const [template, paperModule, classicModule, rankingModule, pdf, mark, fontLicense] = await Promise.all([
+  readFile(new URL('../dist/app.html', import.meta.url), 'utf8'), read('pilot-editions.js'), read('pilot-frankenstein.js'),
+  readFile(new URL('../dist/recommendations.js', import.meta.url), 'utf8'),
   binary('pilot-dart-field-guide.pdf'), binary('mark.svg'), read('fonts/GEIST-LICENSE.txt'),
 ]);
 
@@ -37,6 +38,7 @@ const bootstrap = [
   '(() => {',
   '  const bytes = Uint8Array.from(atob(' + JSON.stringify(pdf.toString('base64')) + '), char => char.charCodeAt(0));',
   '  globalThis.OpenbandOffline = { guide: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })) };',
+  '  globalThis.OpenbandOffline.rankPicks = (() => {\n' + rankingModule.replace('export function rankPicks', 'function rankPicks') + '\nreturn rankPicks; })();',
   '  globalThis.OpenbandOffline.classic = ' + embedModule(classicModule, 'chapters') + ';',
   '  globalThis.OpenbandOffline.content = ' + embedModule(paperModule, 'paper') + ';',
   '})();',

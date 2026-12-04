@@ -42,14 +42,15 @@
       if (!item) return fail('Article not found.');
       const { body, ...summary } = item;
       return { ...summary, ...(includeBody ? { body } : {}), saved: Boolean(current.saved[id]),
-        rating: current.ratings[id] || 0, position: current.progress[id]?.position || 0,
+        rating: current.ratings[id] || 0, rated: Boolean(current.explicitRatings?.[id] || current.ratings[id]),
+        position: current.progress[id]?.position || 0,
         reading_position: current.progress[id] || null };
     };
     const issueStory = (raw, day, index) => {
       const lead = detail(raw.articleId);
       const coverage = (raw.coverage || [{ id: lead.id }]).map(angle => ({ ...detail(angle.id), ...angle }));
       return { id: raw.id, thread_id: raw.thread_id, day, position: index + 1,
-        title: raw.title || lead.title, excerpt: lead.excerpt, credit: 'Openband science desk',
+        title: raw.title || lead.title, excerpt: lead.excerpt, credit: lead.byline || lead.publisher,
         saved: Boolean(current.savedStories?.[raw.id]), image: '', topic: lead.topic, coverage, evidence: raw.evidence || [] };
     };
     const thread = (id, through = current.reached) => {
@@ -64,6 +65,51 @@
         seen_story_id: follow?.seen || null, developments };
     };
 
+    async function picks(day, excluded) {
+      const issue = paper.editions[day];
+      if (!issue) fail('Edition not found.');
+      const rankPicks = globalThis.OpenbandOffline?.rankPicks || (await import('./recommendations.js')).rankPicks;
+      const omit = new Set([...excluded, ...Object.keys(current.explicitRatings || {}).map(Number)]);
+      const savedLeads = new Set();
+      for (const [date, edition] of Object.entries(paper.editions)) {
+        for (const story of edition.stories) {
+          if (current.savedStories?.[story.id]) savedLeads.add(story.articleId);
+          if (date === day || current.decisions[date + '/edition']?.[story.id]) {
+            omit.add(story.articleId);
+            for (const source of story.coverage || []) omit.add(source.id);
+          }
+        }
+      }
+      if (issue.feature) omit.add(issue.feature.id);
+      for (const [key, values] of Object.entries(current.decisions)) {
+        if (key.endsWith('/for-you')) for (const id of Object.keys(values)) omit.add(Number(id));
+      }
+      const signals = [...paper.articles.keys()].map(id => {
+        const article = detail(id);
+        return { ...article, saved: article.saved || savedLeads.has(id),
+          updated_at: current.signalDates?.[id] || article.reading_position?.updated_at || day };
+      });
+      const pool = paper.discovery.filter(id => !omit.has(id) && paper.articles.get(id).published <= day)
+        .map(id => detail(id));
+      return rankPicks(pool, signals, { topics: current.topics, fewerDeals: current.fewer_deals,
+        now: Date.parse(day + 'T23:59:59Z'), limit: 3 });
+    }
+
+    if (route === 'recommendations') {
+      const day = url.searchParams.get('date') || current.day;
+      const issue = paper.editions[day];
+      if (!issue) fail('Edition not found.');
+      const sections = { edition: issue.stories, 'for-you': current.personalEditions?.[day] || [] };
+      const completed = Object.entries(sections).some(([section, items]) => {
+        const key = day + '/' + section;
+        return items.length && items.every(item => current.decisions[key]?.[item.id] &&
+          Object.hasOwn(current.decisionRatings?.[key] || {}, item.id));
+      });
+      if (!completed) fail('Rate the stories in your edition before getting more picks.', 409);
+      const exclude = (url.searchParams.get('exclude') || '').split(',').filter(Boolean).map(Number);
+      for (const article of current.personalEditions?.[day] || []) exclude.push(article.id);
+      return { recommendations: await picks(day, exclude) };
+    }
     if (route === 'auth/session') return { enabled: false, authenticated: false };
     if (route === 'edition') {
       const day = url.searchParams.get('date') || current.day;
@@ -74,8 +120,16 @@
         if (day > current.reached) current.reached = day;
         persist(current);
         const feature = issue.feature && { ...detail(issue.feature.id), reason: issue.feature.reason };
+        current.personalEditions ??= {};
+        if (url.searchParams.has('personal') && !current.personalEditions[day]) {
+          const ranked = await picks(day, []);
+          current.personalEditions[day] = ranked.map(({ id, reason }) => ({ id, reason }));
+          if (feature && current.decisions[day + '/for-you']?.[feature.id]) current.personalEditions[day].push({ id: feature.id, reason: feature.reason });
+          persist(current);
+        }
+        const personal = current.personalEditions[day]?.map(({id, reason}) => ({ ...detail(id), reason }));
         edition = { day, created: day, stories: issue.stories.map((s, i) => issueStory(s, day, i)),
-          recommendations: feature ? [feature] : [], feature, decisions: current.decisions };
+          recommendations: personal || (feature ? [feature] : []), feature, decisions: current.decisions, ratings: current.decisionRatings || {} };
       }
       return { edition, dates: [...dates].reverse(), today: current.reached };
     }
@@ -103,6 +157,30 @@
       return thread(id);
     }
     if (route === 'decisions/import' || route === 'decisions') {
+      if (route === 'decisions') {
+        const [day, section] = String(payload.key).split('/');
+        const issue = paper.editions[day];
+        const itemId = Number(payload.id);
+        const lead = section === 'edition' ? issue?.stories.find(story => story.id === itemId)?.articleId
+          : section === 'for-you' && (current.personalEditions?.[day]?.some(item => item.id === itemId) || issue?.feature?.id === itemId) ? itemId : null;
+        if (!lead) fail('Story not found in this edition.');
+        if (!['Read', 'Passed', 'Saved', ''].includes(payload.value)) fail('Invalid decision.', 400);
+        const decisions = current.decisionRatings ??= {};
+        const ratings = decisions[payload.key] ??= {};
+        if (payload.value) {
+          if (![-1, 0, 1].includes(payload.rating)) fail('Choose a rating first.', 400);
+          ratings[itemId] = payload.rating;
+          current.ratings[lead] = payload.rating;
+          (current.explicitRatings ??= {})[lead] = true;
+          (current.signalDates ??= {})[lead] = day;
+        } else {
+          if (Object.hasOwn(ratings, itemId)) {
+            delete current.ratings[lead];
+            if (current.explicitRatings) delete current.explicitRatings[lead];
+          }
+          delete ratings[itemId];
+        }
+      }
       const changes = route === 'decisions' ? { [payload.key]: { [payload.id]: payload.value } } : payload.decisions;
       for (const [key, values] of Object.entries(changes || {})) {
         if (!/^2022-(09-27|10-03|10-12)\/(edition|for-you)$/.test(key)) continue;
@@ -124,7 +202,16 @@
       if (!action) return item;
       if (action === 'reader') return { status: 'ready', source: 'feed', html: item.body };
       if (action === 'save') { current.saved[id] = Boolean(payload.value); persist(current); return { saved: current.saved[id] }; }
-      if (action === 'feedback') { current.ratings[id] = payload.value; persist(current); return { rating: payload.value }; }
+      if (action === 'feedback') {
+        if (![-1, 0, 1].includes(payload.value)) fail('Invalid rating.', 400);
+        current.ratings[id] = payload.value;
+        current.explicitRatings ??= {};
+        if (payload.explicit || payload.value) current.explicitRatings[id] = true;
+        else delete current.explicitRatings[id];
+        (current.signalDates ??= {})[id] = current.day;
+        persist(current);
+        return { rating: payload.value };
+      }
       if (action === 'progress') {
         if (Number.isFinite(payload?.position) && payload.position >= 0 && payload.position <= 1 &&
             Number.isFinite(Date.parse(payload.updated_at)) &&
@@ -155,7 +242,7 @@
       if (payload !== undefined) fail('These are published sample editions. Choose a different date to explore another issue.', 409);
       return { status: 'idle' };
     }
-    if (route === 'preferences') return { topics: ['Science', 'Technology', 'Climate'], following: current.topics,
+    if (route === 'preferences') return { topics: [...new Set([...paper.articles.values()].map(article => article.topic))].sort(), following: current.topics,
       feeds: [], paywalls: [], fewer_deals: current.fewer_deals };
     if (route === 'preferences/deals') {
       current.fewer_deals = Boolean(payload.fewer); persist(current); return { fewer: current.fewer_deals };

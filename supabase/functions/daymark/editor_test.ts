@@ -213,3 +213,44 @@ Deno.test("following a source does not admit its deal roundup or interactive pre
   );
   equal(personalPage(pool, new Set(), new Set(), [], Date.parse(pool[0].published)).map(pick => pick.articleId), [3, 4]);
 });
+
+const variedHeadlines = [
+  'Library opens a neighborhood branch',
+  'Transit workers reach pay agreement',
+  'Rainfall restores mountain wetlands',
+  'Telescope maps a distant galaxy',
+  'Voters approve the school budget',
+  'Cricket captain announces retirement',
+  'Archaeologists uncover a Roman bath',
+  'Festival premieres a documentary',
+];
+
+Deno.test("thin priority coverage gets a five-story briefing without consuming the whole pool", () => {
+  const pool = variedHeadlines.map((title, i) =>
+    article(i + 1, { title, priority: 1, domain: 'outlet' + i })
+  );
+  const select = (input: EditorialArticle[]) =>
+    frontPage(input, Date.parse(pool[0].published), domain => domain);
+  equal(select(pool).length, 5);
+  pool[6].priority = 3;
+  const mixed = select(pool);
+  equal(mixed.length, 5);
+  equal(mixed[0].lead.id, 7);
+  equal(select(pool.slice(2, 4)).length, 2);
+  equal(select(pool.map(item => ({ ...item, priority: 3 }))).length, 7);
+});
+
+Deno.test("a cold start and a thin personal pool can fill a finite discovery slate", () => {
+  const pool = variedHeadlines.map((title, i) =>
+    article(i + 1, { title, topic: 'Desk ' + i, domain: 'outlet' + i })
+  );
+  const cutoff = Date.parse(pool[0].published);
+  const shown = new Set(['8']);
+  const cold = personalPage(pool, shown, new Set(), [], cutoff);
+  equal(cold.length, 5);
+  equal(cold.every(item => item.reason.startsWith("Discovery from ")), true);
+  const warm = personalPage(pool, shown, new Set(['Desk 6']), [], cutoff);
+  equal(warm.length, 5);
+  equal(warm[0].articleId, 7);
+  equal(warm.some(item => item.articleId === 8), false);
+});

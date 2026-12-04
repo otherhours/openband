@@ -13,6 +13,69 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
   '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const csp = (await readFile(resolve(files, '_headers'), 'utf8'))
   .match(/Content-Security-Policy:\s*(.+)/)[1];
+async function checkPersonalizedFinish(page) {
+  const progress = page.locator('.paper-end');
+  await progress.getByText('0 of 5 covered').waitFor();
+  const storyTitles = await page.locator('#tuned-title, .lineup-row h3 a').allTextContents();
+  assert.equal(storyTitles.length, 5);
+  assert.equal(await progress.getByRole('link', { name: 'Get my picks' }).count(), 0);
+  const brief = page.locator('.lineup-row').first();
+  await brief.locator('summary').filter({ hasText: /^Rate story$/ }).click();
+  await progress.getByText('0 of 5 covered').waitFor();
+  await brief.getByRole('button', { name: 'Neutral', exact: true }).click();
+  await progress.getByText('1 of 5 covered').waitFor();
+  await page.reload();
+  await progress.getByText('1 of 5 covered').waitFor();
+  await brief.locator('summary').filter({ hasText: /^Neutral$/ }).click();
+  assert.equal(await brief.getByRole('button', { name: 'Neutral', exact: true }).getAttribute('aria-pressed'), 'true');
+  await brief.getByRole('button', { name: 'Like', exact: true }).click();
+  await brief.locator('summary').filter({ hasText: /^Liked$/ }).waitFor();
+  await progress.getByText('1 of 5 covered').waitFor();
+  await page.locator('#tuned-title').click();
+  for (const name of ['Like', 'Dislike', 'Neutral', 'Like']) {
+    const headline = page.locator('.reading-header h1');
+    const previousTitle = await headline.innerText();
+    await page.getByRole('navigation', { name: 'Continue the edition' })
+      .getByRole('button', { name, exact: true }).click();
+    await page.waitForFunction(title => {
+      const current = document.querySelector('.reading-header h1');
+      return current ? current.textContent !== title : Boolean(document.querySelector('.paper-end'));
+    }, previousTitle);
+  }
+  await progress.getByText('5 of 5 covered').waitFor();
+  await progress.getByRole('link', { name: 'Get my picks' }).click();
+  const picks = page.locator('.pick-row h2 a');
+  await picks.nth(2).waitFor();
+  const firstBatch = await picks.allTextContents();
+  assert.equal(new Set(firstBatch).size, 3);
+  assert.ok(firstBatch.every(title => !storyTitles.includes(title)));
+  assert.ok((await page.locator('.pick-reason').allTextContents()).every(reason => reason.trim()));
+  await picks.first().click();
+  await page.locator('.story-reaction').getByRole('button', { name: 'Like', exact: true }).click();
+  await page.getByText('Rated · Like', { exact: true }).waitFor();
+  await page.reload();
+  await page.getByText('Rated · Like', { exact: true }).waitFor();
+  assert.deepEqual(await picks.allTextContents(), firstBatch);
+  const getAnotherSet = page.getByRole('button', { name: 'Get another set' });
+  assert.equal(await getAnotherSet.count(), 0);
+  for (const [index, name] of [[1, 'Neutral'], [2, 'Dislike']]) {
+    const row = page.locator('.pick-row').nth(index);
+    await row.locator('summary').filter({ hasText: /^Rate$/ }).click();
+    await row.getByRole('button', { name, exact: true }).click();
+    await row.getByText('Rated · ' + name, { exact: true }).waitFor();
+  }
+  await getAnotherSet.click();
+  await page.waitForFunction(previous => {
+    const link = document.querySelector('.pick-row h2 a');
+    return link && !previous.includes(link.textContent);
+  }, firstBatch);
+  const secondBatch = await picks.allTextContents();
+  assert.ok(secondBatch.length > 0 && secondBatch.length <= 3);
+  assert.ok(secondBatch.every(title => !firstBatch.includes(title) && !storyTitles.includes(title)));
+  await page.getByRole('link', { name: 'Back to the edition' }).click();
+  await progress.getByText('5 of 5 covered').waitFor();
+}
+
 const browser = await chromium.launch();
 try {
   await mkdir('reading-checks', { recursive: true });
@@ -96,7 +159,7 @@ try {
     await page.locator('.intro-actions').getByRole('link', { name: width === 1280 ? 'Open today’s edition' : 'Open the app', exact: true }).click();
     await page.locator('#sign-in-email').waitFor();
     await page.goBack();
-    await page.getByRole('link', { name: 'Read a sample edition', exact: true }).click();
+    await page.locator('.intro-actions').getByRole('link', { name: /Read a sample edition/ }).click();
     await page.locator('#tuned-title').waitFor();
     assert.equal(new URL(page.url()).pathname, '/app');
     assert.match(await page.locator('.tuned-story .cover-art').evaluate(el => getComputedStyle(el).backgroundImage), /art\/space\.webp/);
@@ -108,8 +171,9 @@ try {
       const second = await page.locator('.lineup-story h3').first().boundingBox();
       assert.ok(second && second.y + second.height <= 844, 'Second headline should fit on a phone');
     }
-    await page.getByRole('button', { name: 'Save story', exact: true }).click();
-    await page.getByRole('button', { name: 'Remove saved story' }).waitFor();
+    await page.locator('.tuned-story').getByRole('button', { name: 'Save story', exact: true }).click();
+    await page.locator('.tuned-story').getByRole('button', { name: 'Remove saved story' }).waitFor();
+    await page.locator('.paper-end').getByText('0 of 5 covered').waitFor();
     await page.getByRole('link', { name: 'Library', exact: true }).click();
     await page.getByRole('link', { name: /DART hits its asteroid/ }).waitFor();
     await page.getByRole('link', { name: 'Today', exact: true }).click();
@@ -131,16 +195,13 @@ try {
     await page.locator('.dossier').waitFor();
     await page.screenshot({ path: 'reading-checks/story-' + width + '.png', fullPage: true });
     await page.getByRole('link', { name: 'Today', exact: true }).click();
-    await page.locator('#tuned-title').click();
-    for (const action of ['Finish and continue', 'Skip', 'Finish and continue', 'Finish edition']) {
-      await page.getByRole('navigation', { name: 'Continue the edition' })
-        .getByRole('button', { name: new RegExp('^' + action) }).click();
-    }
-    await page.getByText('4 of 4 covered').waitFor();
+    await checkPersonalizedFinish(page);
+    await page.locator('.tuned-story').getByRole('button', { name: 'Remove saved story' }).waitFor();
     await page.locator('#edition-select').selectOption('2022-10-03');
-    await page.waitForFunction(() => document.querySelector('#tuned-title') && !document.querySelector('.lineup-row'));
+    await page.locator('.paper-end').getByText('0 of 4 covered').waitFor();
     assert.match(await page.locator('.paper-feature').innerText(), /Frankenstein/i);
     await page.locator('#edition-select').selectOption('2022-10-12');
+    await page.locator('.paper-end').getByText('0 of 5 covered').waitFor();
     await page.getByRole('heading', { name: 'Since you last read' }).waitFor();
     await page.locator('.updates-panel .thread-row a').first().click();
     await page.locator('.story-history li:nth-child(2)').waitFor();
@@ -152,6 +213,7 @@ try {
   await offline.route(/^https?:/, route => { external.push(route.request().url()); return route.abort(); });
   await offline.goto(pathToFileURL(resolve(files, 'Openband-Sample.html')).href);
   await offline.locator('#tuned-title').waitFor();
+  await checkPersonalizedFinish(offline);
   await offline.locator('#edition-select').selectOption('2022-10-03');
   await offline.locator('#feature-title a').click();
   await offline.getByText('Letter 1', {exact: true}).first().waitFor();

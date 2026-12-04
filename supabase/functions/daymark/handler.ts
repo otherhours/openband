@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { lookup } from "./archives.ts";
 import { AuthError, createAuth } from "./auth.ts";
+import { isEditionDay, publicationWindow } from "./editor_rank.ts";
 import { currentDay, publish } from "./editor.ts";
 import { fetchFeed, normalizeURL } from "./feeds.ts";
 import { readPublicArticle } from "./reader.ts";
@@ -306,6 +307,16 @@ async function getData(path: string, url: URL): Promise<unknown> {
       currentDay(LOCAL_ZONE()),
     );
   }
+  if (path === "/api/recommendations") {
+    const day = issueDate(url.searchParams.get("date"));
+    if (!day || !isEditionDay(day) || day > currentDay(LOCAL_ZONE())) throw new RequestError(400, "Choose a published edition.");
+    const raw = url.searchParams.get("exclude");
+    const ids = raw ? raw.split(",") : [];
+    if (ids.length > 90 || ids.some(id => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) {
+      throw new RequestError(400, "Invalid recommendation exclusions.");
+    }
+    return await store.recommendations(day, publicationWindow(day, new Date(), LOCAL_ZONE()).cutoff, ids.map(Number));
+  }
   if (path === "/api/following") return await followingList(database());
   const thread = path.match(/^\/api\/threads\/(\d+)$/);
   if (thread) {
@@ -379,9 +390,11 @@ async function postData(
   if (path === "/api/decisions") {
     const decision = readDecision(data.key, data.id, data.value);
     if (!decision) throw new RequestError(400, "Invalid edition decision.");
-    if (!await saveDecisions(database(), [decision], false)) {
-      throw new RequestError(404, "Edition item not found.");
+    if (decision.value && data.rating === undefined) throw new RequestError(400, "Choose a rating first.");
+    if (data.rating !== undefined && (typeof data.rating !== "number" || ![-1, 0, 1].includes(data.rating))) {
+      throw new RequestError(400, "Invalid story rating.");
     }
+    await store.decide(decision, data.rating as number | undefined);
     return [{ ok: true }];
   }
   if (path === "/api/decisions/import") {
@@ -423,8 +436,7 @@ async function postData(
       articleAction[2] === "feedback" &&
       (data.value === -1 || data.value === 0 || data.value === 1)
     ) {
-      await store.rate(id, data.value);
-      return [{ rating: data.value }];
+      return [await store.rate(id, data.value, data.explicit === true)];
     }
     throw new RequestError(400, "Choose an article setting.");
   }

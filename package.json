@@ -1,0 +1,12 @@
+{
+  "name": "openband",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "node scripts/build-pages.mjs && node scripts/build-sample.mjs"
+  },
+  "devDependencies": {
+    "astro": "7.3.6"
+  },
+  "type": "module"
+}

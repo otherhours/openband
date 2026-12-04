@@ -132,6 +132,14 @@ try {
       ],
       "Read",
     );
+    await assert.rejects(store.recommendations(initialDay,Date.parse(initialDay+"T15:00:00Z"),[]),/Rate the remaining/);
+    await store.decide(decision, 1);
+    assert.equal((await store.edition(initialDay,initialDay)).edition?.ratings[initialDay + "/edition"][root.id],1);
+    assert.equal((await sql`select value from daymark.feedback where article_id=${lead}`)[0]?.value,1);
+    await store.decide(decision,0);
+    assert.equal((await store.edition(initialDay,initialDay)).edition?.ratings[initialDay + "/edition"][root.id],0);
+    assert.equal((await sql`select value from daymark.feedback where article_id=${lead}`)[0]?.value,0);
+    await assert.rejects(store.decide({...decision,item_id:-1},1),/Edition item not found/);
     await recordProgress(sql, longRead, {
       position: .52,
       paragraph: 3,
@@ -180,6 +188,20 @@ try {
       pivot,
     );
     await assert.rejects(split(true), /later story/);
+    const extra = await seed("A field guide to shell fossils","shell-fossils","2026-08-30");
+    const asOf = Date.parse(initialDay+"T15:00:00Z");
+    const results = await store.recommendations(initialDay,asOf,[]);
+    assert.ok(results.recommendations.some(row => row.id===extra && row.reason));
+    assert.ok(!results.recommendations.some(row => [lead,longRead,background].includes(row.id)));
+    assert.ok(!(await store.recommendations(initialDay,asOf,[extra])).recommendations.some(row => row.id===extra));
+    await store.rate(extra,0,true);
+    assert.equal((await store.article(extra))?.rated,true);
+    assert.ok(!(await store.recommendations(initialDay,asOf,[])).recommendations.some(row => row.id===extra));
+    await store.rate(extra,0);
+    assert.equal((await store.article(extra))?.rated,false);
+    assert.ok((await store.recommendations(initialDay,asOf,[])).recommendations.some(row => row.id===extra));
+    await store.rate(extra,-1);
+    assert.ok(!(await store.recommendations(initialDay,asOf,[])).recommendations.some(row => row.id===extra));
     console.log(
       "Verified migrations, legacy edition, publishing, feature, following, decisions and resume as daymark_app.",
     );

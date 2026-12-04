@@ -1,0 +1,125 @@
+// Pure ranking shared by the live database and the historical sample paper.
+const DAY_MS = 86400000;
+const stopWords = new Set(
+  "about after again amid among could from have into latest more near over says than that their them these they this through under what when where which will with would"
+    .split(" "),
+);
+const key = (value) => String(value ?? "").trim().toLowerCase();
+const domainOf = (article) => key(article.domain || article.publisher);
+const terms = (title) =>
+  new Set((key(title).match(/[\p{L}\p{N}]{3,}/gu) || []).filter((word) => !stopWords.has(word)));
+const ageDays = (value, now) => {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? Math.max(0, (now - time) / DAY_MS) : 0;
+};
+
+function overlap(left, right) {
+  let count = 0;
+  for (const term of left) if (right.has(term)) count++;
+  return count / Math.max(1, left.size + right.size - count);
+}
+
+function add(map, label, weight) {
+  if (label) map.set(label, (map.get(label) || 0) + weight);
+}
+
+/**
+ * @template T
+ * @param {T[]} candidates
+ * @param {Array<{id: number|string, title?: string, topic?: string, domain?: string, publisher?: string, rating?: number, rated?: boolean, saved?: boolean, position?: number, updated_at?: string|Date}>} signals
+ * @param {{topics?: string[], fewerDeals?: boolean, now?: number, limit?: number}} options
+ * @returns {Array<T & {reason: string}>}
+ */
+export function rankPicks(
+  candidates,
+  signals,
+  { topics = [], fewerDeals = false, now = Date.now(), limit = 3 } = {},
+) {
+  const interests = new Set(topics.map(key));
+  const seen = new Set();
+  const sources = new Map();
+  const subjects = new Map();
+  const words = new Map();
+  const consumedTitles = new Set();
+  const titles = new Set();
+  const daily = new Set();
+  for (const signal of signals) {
+    if (!signal.rated && !signal.rating && !signal.saved && !(signal.position > 0)) continue;
+    seen.add(String(signal.id));
+    if (signal.title) consumedTitles.add(key(signal.title));
+    if (signal.rated && signal.rating === 0) continue;
+    // An explicit dislike takes priority over a save or a long read.
+    const action = signal.rating < 0 ? -3 : Math.min(
+      4,
+      (signal.rating > 0 ? 3 : 0) + (signal.saved ? 1.5 : 0) +
+        (signal.position >= 0.7 ? 0.65 : 0),
+    );
+    const weight = action * 0.5 ** (ageDays(signal.updated_at, now) / 30);
+    add(sources, domainOf(signal), weight);
+    add(subjects, key(signal.topic), weight);
+    for (const word of terms(signal.title)) add(words, word, weight);
+  }
+
+  const pool = [];
+  for (const article of candidates) {
+    const id = String(article.id);
+    const title = key(article.title);
+    if (seen.has(id) || daily.has(id) || (title && (titles.has(title) || consumedTitles.has(title)))) {
+      continue;
+    }
+    daily.add(id);
+    if (title) titles.add(title);
+    const domain = domainOf(article);
+    const topic = key(article.topic);
+    const tokens = terms(article.title);
+    let termWeight = 0;
+    for (const token of tokens) termWeight += Math.tanh((words.get(token) || 0) / 3);
+    // Shrink sparse feedback; a single click cannot monopolize the ranking.
+    const factors = [
+      [article.following ? 1.65 : 0, "You follow " + (article.follow_name || article.publisher)],
+      [interests.has(topic) ? 1.25 : 0, "You follow " + article.topic],
+      [1.9 * Math.tanh((subjects.get(topic) || 0) / 5), "Based on your interest in " + article.topic],
+      [1.45 * Math.tanh((sources.get(domain) || 0) / 5), "Based on your reading from " + article.publisher],
+      [
+        2.2 * Math.tanh(termWeight / Math.sqrt(Math.max(1, tokens.size))),
+        "Related to headlines you liked, saved, or read",
+      ],
+    ];
+    const strongest = factors.reduce((best, factor) => factor[0] > best[0] ? factor : best);
+    const freshness = 1.1 * 0.5 ** (ageDays(article.published, now) / 2);
+    const score = factors.reduce((total, factor) => total + factor[0], freshness);
+    const deal = /\b(?:deals?|on sale|lowest price|\d+% off)\b/i.test(title);
+    pool.push({
+      article,
+      domain,
+      topic,
+      tokens,
+      score: score - (fewerDeals && deal ? 6 : 0),
+      reason: strongest[0] > 0.15 ? strongest[1] : "Discovery from " + article.publisher,
+    });
+  }
+
+  // Greedy diversity reranking compares each candidate with the actual slate.
+  const picked = [];
+  while (pool.length && picked.length < limit) {
+    let best = 0;
+    let high = -Infinity;
+    for (const [i, item] of pool.entries()) {
+      let penalty = 0;
+      for (const prior of picked) {
+        penalty += Number(prior.domain === item.domain) * 1.45 +
+          Number(prior.topic === item.topic) * 0.65 + 2.4 * overlap(prior.tokens, item.tokens);
+      }
+      const adjusted = item.score - penalty;
+      if (
+        adjusted > high || (adjusted === high &&
+          String(item.article.id).localeCompare(String(pool[best].article.id), "en", { numeric: true }) < 0)
+      ) {
+        best = i;
+        high = adjusted;
+      }
+    }
+    picked.push(pool.splice(best, 1)[0]);
+  }
+  return picked.map(({ article, reason }) => ({ ...article, reason }));
+}

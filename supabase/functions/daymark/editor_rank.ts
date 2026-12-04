@@ -1,6 +1,9 @@
 /** Deterministic, time-bounded story grouping and feedback ranking. */
+import { rankPicks } from "./recommendations.js";
+
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const FRONT_TARGET = 5;
 const FRONT_LIMIT = 7;
 const PERSONAL_LIMIT = 5;
 const STOP = new Set(
@@ -74,6 +77,7 @@ export interface EditorialFeedback {
   topic: string;
   value: number;
   rated: string;
+  title?: string;
 }
 
 export interface FrontStory {
@@ -327,15 +331,7 @@ export function frontPage(
   publisherKey: (domain: string) => string,
 ): FrontStory[] {
   const clusters = groupStories(articles);
-  const general = clusters.filter((group) =>
-    group.some(({ priority }) => priority >= 2)
-  );
-  if (general.length === 0) {
-    general.push(
-      ...clusters.slice(0, Math.max(1, clusters.length - PERSONAL_LIMIT)),
-    );
-  }
-  const ranked = general.map((cluster) => {
+  const ranked = clusters.map((cluster) => {
     const outlet = new Map<string, EditorialArticle>();
     const sorted = cluster.sort((left, right) =>
       right.priority - left.priority ||
@@ -364,11 +360,15 @@ export function frontPage(
 
   const selected: FrontStory[] = [];
   const topics = new Map<string, number>();
-  while (ranked.length && selected.length < FRONT_LIMIT) {
+  // Keep priority reporting first and fill thin days from the remaining events.
+  const priorityCount = ranked.filter(item => item.lead.priority >= 2).length;
+  const editionSize = Math.min(FRONT_LIMIT, Math.max(FRONT_TARGET, priorityCount));
+  while (ranked.length && selected.length < editionSize) {
     ranked.sort((left, right) => {
       const adjust = (item: typeof left) =>
         item.score - (topics.get(item.lead.topic) ?? 0) * 0.62;
-      return adjust(right) - adjust(left) || right.newest - left.newest ||
+      return Number(right.lead.priority >= 2) - Number(left.lead.priority >= 2) ||
+        adjust(right) - adjust(left) || right.newest - left.newest ||
         compareIds(left.lead.id, right.lead.id);
     });
     const { lead, coverage } = ranked.shift()!;
@@ -405,78 +405,26 @@ export function personalPage(
   cutoff: number,
   fewerDeals = false,
 ): { articleId: EditorialArticle["id"]; reason: string }[] {
-  const sourceSignal = new Map<string, number>();
-  const topicSignal = new Map<string, number>();
-  const muted = new Set<string>();
-  for (const rating of feedback) {
-    const days = Math.max(0, (cutoff - Date.parse(rating.rated)) / DAY);
-    const contribution = rating.value * (0.5 ** (days / 30));
-    sourceSignal.set(
-      rating.domain,
-      (sourceSignal.get(rating.domain) ?? 0) + contribution,
-    );
-    topicSignal.set(
-      rating.topic,
-      (topicSignal.get(rating.topic) ?? 0) + contribution,
-    );
-    if (rating.value === -1) muted.add(String(rating.id));
-  }
-
-  const candidates = [];
+  const likedTopics = new Set(feedback.filter(row => row.value > 0).map(row => row.topic));
+  const likedDomains = new Set(feedback.filter(row => row.value > 0).map(row => row.domain));
+  const signals = feedback.map(row => ({ ...row, rated: true, rating: row.value, updated_at: row.rated }));
+  const personalized: EditorialArticle[] = [];
+  const discovery: EditorialArticle[] = [];
   for (const article of articles) {
-    const id = String(article.id);
-    const followsTopic = followedTopics.has(article.topic);
-    if (
-      shown.has(id) || muted.has(id) || routinePromotion(article.title)
-    ) continue;
-    const age = Math.max(0, (cutoff - Date.parse(article.published)) / HOUR);
-    const publisher = sourceSignal.get(article.domain) ?? 0;
-    const topic = topicSignal.get(article.topic) ?? 0;
-    const score = 1.8 * article.following + Number(followsTopic) +
-      0.95 * Math.tanh(publisher / 2) + 0.85 * Math.tanh(topic / 2) +
-      Math.max(0, 1.8 - age / 20);
-    const reason = article.following
-      ? `You follow ${article.follow_name ?? article.publisher}`
-      : `You follow ${article.topic}`;
-    const discovery = !article.following && !followsTopic;
-    const deal = isShoppingDeal(article.title);
-    if (discovery && (!article.title.trim() || !article.resolved || deal)) {
-      continue;
+    if (shown.has(String(article.id)) || routinePromotion(article.title)) continue;
+    if (article.following || followedTopics.has(article.topic) ||
+      likedTopics.has(article.topic) || likedDomains.has(article.domain)) {
+      personalized.push(article);
+    } else if (article.title.trim() && article.resolved && !isShoppingDeal(article.title)) {
+      discovery.push(article);
     }
-    candidates.push({
-      article,
-      score: score - (deal && fewerDeals ? 8 : 0),
-      reason,
-      discovery,
-    });
   }
-
-  const selected: { articleId: EditorialArticle["id"]; reason: string }[] = [];
-  const counts = new Map<string, number>();
-  const hasDiscovery = candidates.some((item) => item.discovery);
-  while (selected.length < PERSONAL_LIMIT) {
-    const personal = candidates.filter((item) => !item.discovery);
-    const discover = hasDiscovery &&
-      (selected.length === PERSONAL_LIMIT - 1 || !personal.length);
-    const pool = discover
-      ? candidates.filter((item) => item.discovery)
-      : personal;
-    if (!pool.length) break;
-    pool.sort((left, right) => {
-      const adjust = (item: typeof left) =>
-        item.score - (counts.get(item.article.domain) ?? 0) * 2.0;
-      return adjust(right) - adjust(left) ||
-        compareIds(left.article.id, right.article.id);
-    });
-    const pick = pool[0];
-    candidates.splice(candidates.indexOf(pick), 1);
-    const { article, reason } = pick;
-    counts.set(article.domain, (counts.get(article.domain) ?? 0) + 1);
-    selected.push({
-      articleId: article.id,
-      reason: discover ? `Discovery from ${article.publisher}` : reason,
-    });
-    if (discover) break;
-  }
-  return selected;
+  const options = { topics: [...followedTopics], fewerDeals, now: cutoff };
+  const explore = rankPicks(discovery, signals, { ...options, limit: PERSONAL_LIMIT });
+  const picks = rankPicks(personalized, signals, {
+    ...options, limit: explore.length ? PERSONAL_LIMIT - 1 : PERSONAL_LIMIT,
+  });
+  // Reserve one discovery on full personal slates, filling unused slots on quiet days.
+  return [...picks, ...explore.slice(0, PERSONAL_LIMIT - picks.length)]
+    .map(({ id, reason }) => ({ articleId: id, reason }));
 }

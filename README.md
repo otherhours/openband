@@ -4,11 +4,11 @@ Openband is a personal daily paper by Otherhours. Read the morning briefing, ope
 
 ### Try the sample paper
 
-Choose **Read a sample edition** on the homepage or open `/app?demo=1`. Three historical issues follow the DART mission across September and October 2022. Start on September 27, follow the lead, open the field guide, and use the edition date menu to advance to October 12. The samples load without a Supabase account. Their bookmarks, follows and reading positions stay in a separate browser-local collection.
+Choose **Read a sample edition** on the homepage or open `/app?demo=1`. Three historical issues follow the DART mission across September and October 2022. Start on September 27, follow the lead, open the field guide, and use the edition date menu to advance to October 12. The samples load without a Supabase account. Their ratings, bookmarks, follows and reading positions stay in a separate browser-local collection.
 
-For a single offline file, run `node scripts/build-sample.mjs` and open `dist/Openband-Sample.html`. The CI build artifact includes the same file.
+For a single offline file, run `npm ci` and `npm run build` and open `dist/Openband-Sample.html`. The CI build artifact includes the same file.
 
-To run the sample locally over HTTP, use `python3 -m http.server 8000 --directory web` and open `http://localhost:8000/app.html?demo=1`.
+For local development, run `npm ci` and then `npm run dev` from the repository root. Astro opens the reader at `/app?demo=1` with the sample editions. Visit `/` for the homepage. Edit the routes in `src/pages/`, the shared layout in `src/layouts/`, or the reader scripts and styles in `web/` to see changes in your browser. This mode runs entirely with local sample data.
 
 Cloudflare Pages serves the web app and forwards its same-origin `/api/*` requests.
 One Supabase Edge Function handles sign-in, edition publishing, reading, feedback,
@@ -33,8 +33,7 @@ Existing installations use the original `daymark` service names and `DAYMARK_*` 
    `supabase/migrations/20261129145306_expand_daymark_feed_defaults.sql` to add
    the expanded feed list. Apply `supabase/migrations/20261130094436_reader_preference.sql`
    to enable the shopping-deal preference. The GitLab release job takes over from this baseline. For a standalone installation without that job, apply
-   `supabase/migrations/20261203010000_editorial.sql` followed by
-   `supabase/migrations/20261203020000_continuity.sql`, then deploy the Edge Function and the Pages build in that order.
+   the remaining SQL files in `supabase/migrations/` in timestamp order, then deploy the Edge Function and the Pages build in that order.
    Earlier editions keep their original stories and links. The next newly published edition uses the new selection rules.
 2. Enable login and set a generated password for the dedicated `daymark_app`
    database role created by the migration. Use the project's transaction pooler URL with
@@ -88,7 +87,7 @@ A push to protected `main` in `otherhours/openband` runs one serialized producti
 
 The first release checks the existing private schema before recording new migrations in `daymark.release_migration`. Each migration and its checksum commit together. Later releases skip previously applied files and stop if history differs. Other applications in the shared Supabase project keep their own migration history. If a step fails, inspect the failed job and retry it while its commit is still the head of `main`. An already committed database migration stays applied if a later provider step fails.
 
-The production gate is specific to the Otherhours repository and Pages project. To host a separate installation manually, build with `node scripts/build-pages.mjs` and `node scripts/build-sample.mjs`. Upload the **contents of** `dist/` to your Pages project using Direct Upload. The bundled `_worker.js` handles the same-origin API proxy. Set the Pages bindings above, then open the assigned HTTPS URL, sign in and select **Refresh** to publish the first edition.
+The production gate is specific to the Otherhours repository and Pages project. To host a separate installation manually, build with `npm ci` and `npm run build`. Upload the **contents of** `dist/` to your Pages project using Direct Upload. The bundled `_worker.js` handles the same-origin API proxy. Set the Pages bindings above, then open the assigned HTTPS URL, sign in and select **Refresh** to publish the first edition.
 
 ## 3. Schedule the morning edition
 

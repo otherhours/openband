@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { editionDecisions, type Progress } from "./continuity.ts";
+import { editionResponses, saveDecisions, type Decision, type Progress } from "./continuity.ts";
 import { feedPreview } from "./reader.ts";
-import { isShoppingDeal } from "./editor_rank.ts";
+import { rankPicks } from "./recommendations.js";
+import { distinctReports, isShoppingDeal, routinePromotion } from "./editor_rank.ts";
 import postgres from "npm:postgres@3.4.9";
 
 import { type ArticleInput, cleanExcerpt, timestamp } from "./feeds.ts";
@@ -51,6 +52,7 @@ export type Article = {
   full_text: boolean;
   saved: boolean;
   rating: number;
+  rated: boolean;
   paywalled: boolean;
   resolved: number;
   snapshot: string | null;
@@ -143,7 +145,7 @@ function articleFields(sql: Query) {
     a.id, a.url, a.publisher, a.author, a.domain, a.title, a.excerpt, a.image, a.topic, a.published,
     a.body != '' AS full_text,
     b.article_id IS NOT NULL AS saved,
-    coalesce(f.value, 0) AS rating,
+    coalesce(f.value, 0) AS rating, f.article_id IS NOT NULL AS rated,
     EXISTS (
       SELECT 1 FROM daymark.paywall p
       WHERE a.resolved != 0 AND (p.domain = a.domain OR a.domain LIKE '%.' || p.domain)
@@ -212,6 +214,18 @@ async function ingest(
   `;
 }
 
+async function writeRating(sql: Transaction, id: number, value: number, explicit = false) {
+  if (value || explicit) {
+    await sql`
+      INSERT INTO daymark.feedback (article_id, value, rated)
+      VALUES (${id}, ${value}, ${timestamp()})
+      ON CONFLICT (article_id) DO UPDATE SET value = excluded.value, rated = excluded.rated
+    `;
+  } else {
+    await sql`DELETE FROM daymark.feedback WHERE article_id = ${id}`;
+  }
+}
+
 export const store = {
   async edition(day: string | undefined, today: string) {
     const sql = database();
@@ -267,7 +281,7 @@ export const store = {
     return {
       edition: {
         ...issue,
-        decisions: await editionDecisions(sql, requested),
+        ...(await editionResponses(sql, requested)),
         stories: stories.map((story) => ({
           ...story,
           excerpt: cleanExcerpt(story.excerpt, story.title, byStory.get(story.id)?.[0]?.url ?? ""),
@@ -279,6 +293,91 @@ export const store = {
       dates,
       today,
     };
+  },
+
+  async decide(decision: Decision, rating?: number) {
+    return await database().begin(async (sql) => {
+      if (!await saveDecisions(sql, [decision], false)) throw new StorageError(404, "Edition item not found.");
+      if (rating === undefined && decision.value) return;
+      const [previous] = await sql`
+        select rating from daymark.edition_decision where day=${decision.day}
+          and section=${decision.section} and item_id=${decision.item_id}`;
+      const id = decision.section === "for-you" ? decision.item_id :
+        (await sql`select article_id from daymark.story_article where story_id=${decision.item_id} and position=1`)[0]?.article_id;
+      if (id == null && rating !== undefined) throw new StorageError(404, "Edition article not found.");
+      const storedRating = decision.value ? rating ?? null : null;
+      await sql`update daymark.edition_decision set rating=${storedRating} where day=${decision.day}
+        and section=${decision.section} and item_id=${decision.item_id}`;
+      if (id != null && (storedRating !== null || previous?.rating != null)) {
+        await writeRating(sql, id, storedRating ?? 0, storedRating !== null);
+      }
+    });
+  },
+
+  async recommendations(day: string, cutoff: number, excluded: number[]) {
+    const sql = database();
+    const before = timestamp(new Date(cutoff));
+    const since = timestamp(new Date(cutoff - 14 * 86400000));
+    const [issue] = await sql<{ finished: boolean }[]>`
+      with items(section,item_id) as (
+        select 'edition',id from daymark.story where day=${day}
+        union all select 'for-you',article_id from daymark.recommendation where day=${day}
+      )
+      select exists (
+        select from items i left join daymark.edition_decision d
+          on d.day=e.day and d.section=i.section and d.item_id=i.item_id
+        group by i.section having bool_and(d.rating is not null and d.value<>'')
+      ) as finished from daymark.edition e where e.day=${day}`;
+    if (!issue) throw new StorageError(404, "Edition not found.");
+    if (!issue.finished) throw new StorageError(409, "Rate the remaining stories to unlock your picks.");
+    const candidates = await sql<(Article & {following:number; follow_name:string|null})[]>`
+      with issue_articles as (
+        select sa.article_id from daymark.story_article sa join daymark.story st on st.id=sa.story_id where st.day=${day}
+        union all select article_id from daymark.edition_feature where day=${day}
+        union all select article_id from daymark.recommendation where day=${day}
+      ), covered as (
+        select a.id,lower(trim(a.title)) as title from issue_articles i join daymark.article a on a.id=i.article_id
+      ), pool as (
+        select a.id, a.domain, a.published, max(feed.following) as following,
+               min(feed.name) filter (where feed.following=1) as follow_name
+        from daymark.article a join daymark.article_feed af on af.article_id=a.id
+        join daymark.feed feed on feed.id=af.feed_id and feed.enabled=1
+        where a.resolved=1 and a.title<>'' and a.published >= ${since} and a.published < ${before}
+          and a.id != all(${sql.array(excluded, 20)}::bigint[])
+          and not exists(select from covered c where c.id=a.id or c.title=lower(trim(a.title)))
+          and not exists(select from daymark.feedback fb where fb.article_id=a.id)
+          and not exists(select from daymark.bookmark bm where bm.article_id=a.id)
+          and not exists(select from daymark.story_article sa join daymark.story_bookmark b on b.story_id=sa.story_id where sa.article_id=a.id)
+          and not exists(select from daymark.reading_position rp where rp.article_id=a.id and rp.position>0)
+          and not exists(select from daymark.edition_decision d where d.section='for-you' and d.item_id=a.id and d.value<>'')
+          and not exists(select from daymark.story_article sa join daymark.edition_decision d on d.section='edition' and d.item_id=sa.story_id where sa.article_id=a.id and d.value<>'')
+        group by a.id
+      ), diverse_pool as (
+        select *, row_number() over (partition by domain order by published desc, id) as source_slot
+        from pool order by source_slot, published desc, id limit 240
+      )
+      select ${articleFields(sql)}, p.following,p.follow_name from diverse_pool p
+      join daymark.article a on a.id=p.id ${articleJoins(sql)} order by a.published desc,a.id`;
+    const history = await sql<{id:number; title:string; topic:string; domain:string; publisher:string;
+      rating:number; rated:boolean; saved:boolean; position:number; updated_at:Date}[]>`
+      with events as (
+        select article_id, value as rating, true as rated, false as saved, 0 as position, rated::timestamptz as moment from daymark.feedback
+        union all select article_id,0,false,true,0,saved::timestamptz from daymark.bookmark
+        union all select sa.article_id,0,false,true,0,b.saved from daymark.story_bookmark b join daymark.story_article sa on sa.story_id=b.story_id and sa.position=1
+        union all select article_id,0,false,false,position,updated_at from daymark.reading_position where position>0
+      ), latest as (
+        select article_id,sum(rating) as rating,bool_or(rated) as rated,bool_or(saved) as saved,max(position) as position,max(moment) as moment
+        from events group by article_id order by moment desc, article_id limit 360
+      )
+      select a.id,a.title,a.topic,a.domain,a.publisher,l.rating::integer,l.rated,l.saved,l.position,l.moment as updated_at
+      from latest l join daymark.article a on a.id=l.article_id`;
+    const topics = await sql<{topic:string}[]>`select topic from daymark.topic_follow`;
+    const [settings] = await sql`select fewer_deals from daymark.reader_preference`;
+    const eligible = distinctReports(candidates.filter(a => !routinePromotion(a.title)));
+    const picks = rankPicks(eligible, history, {
+      topics: topics.map(t => t.topic), fewerDeals: settings?.fewer_deals === true, now: cutoff, limit: 3,
+    });
+    return { recommendations: picks.map(article => ({ ...article, excerpt: cleanExcerpt(article.excerpt,article.title,article.url) })) };
   },
 
   async preferences() {
@@ -374,20 +473,12 @@ export const store = {
     });
   },
 
-  async rate(id: number, value: number) {
+  async rate(id: number, value: number, explicit = false) {
     const sql = database();
     return await sql.begin(async (tx) => {
       await requireArticle(tx, id);
-      if (value) {
-        await tx`
-          INSERT INTO daymark.feedback (article_id, value, rated)
-          VALUES (${id}, ${value}, ${timestamp()})
-          ON CONFLICT (article_id) DO UPDATE SET value = excluded.value, rated = excluded.rated
-        `;
-      } else {
-        await tx`DELETE FROM daymark.feedback WHERE article_id = ${id}`;
-      }
-      return { rating: value };
+      await writeRating(tx, id, value, explicit);
+      return { rating: value, rated: Boolean(value || explicit) };
     });
   },
 

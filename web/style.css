@@ -344,19 +344,19 @@ select option { color: var(--text); background: var(--inset); }
 /* The edition is set as a two-column paper. The tuner stays with the selected story. */
 .paper-header {
   align-items: flex-end;
-  padding-block: clamp(26px, 3.8vw, 56px) clamp(20px, 2.6vw, 36px);
+  padding-block: clamp(21px, 2.3vw, 34px) clamp(15px, 1.8vw, 25px);
   border-bottom: 1px solid #9aab90;
 }
 .paper-header h1 {
-  font: 500 clamp(3.5rem, 6.5vw, 6rem)/.99 var(--serif);
+  font: 500 clamp(3.25rem, 5.3vw, 4.8rem)/.99 var(--serif);
   letter-spacing: -.065em;
 }
 .paper-header .kicker { margin-bottom: 9px; }
 .paper-header .edition-controls { margin: 0; }
 .paper-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
-  gap: clamp(24px, 3.5vw, 56px);
+  grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
+  gap: clamp(22px, 3vw, 40px);
   align-items: start;
   margin-top: clamp(20px, 2vw, 30px);
 }
@@ -366,7 +366,7 @@ select option { color: var(--text); background: var(--inset); }
 .paper-lead .cover-art {
   display: block;
   width: 100%;
-  height: clamp(190px, 18vw, 270px);
+  height: clamp(175px, 17vw, 230px);
   min-height: 0;
   border: 0;
   border-radius: 2px;
@@ -375,7 +375,7 @@ select option { color: var(--text); background: var(--inset); }
   overflow: hidden;
 }
 .paper-lead .channel-stamp { position: absolute; left: 0; bottom: 0; margin: 12px; padding: 4px 7px; font-size: .66rem; }
-.paper-lead .tuned-copy { padding: clamp(18px, 2vw, 27px) 0 0; background: transparent; }
+.paper-lead .tuned-copy { padding: clamp(12px, 1.45vw, 21px) 0 0; background: transparent; }
 .paper-lead .tuned-copy h2 {
   max-width: 23ch;
   margin: 10px 0 13px;
@@ -412,6 +412,7 @@ select option { color: var(--text); background: var(--inset); }
 }
 .paper-lead .tuner-name { font-size: .66rem; }
 .paper-briefs.lineup { margin: 0; }
+.paper-briefs .briefing-tools { margin: .35rem 0 0; font-size: .82rem; }
 .paper-briefs .lineup-heading {
   align-items: baseline;
   padding: 0 0 12px;
@@ -426,23 +427,16 @@ select option { color: var(--text); background: var(--inset); }
 .paper-briefs .lineup-heading > div, .paper-briefs .lineup-tools { gap: 6px; }
 .paper-briefs .lineup-tools button { font-size: .75rem; padding: 4px 7px; min-height: 32px; }
 .paper-briefs .lineup-row {
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 5px 9px;
   padding: 14px 0;
 }
-.paper-briefs .lineup-number {
-  width: 24px;
-  height: 27px;
-  color: var(--lime);
-  border-radius: 0;
-  font-size: .72rem;
-  justify-self: start;
-}
+.paper-briefs .lineup-number { display: none; }
 .paper-briefs .lineup-story { min-width: 0; }
-.paper-briefs .lineup-story h3 { font-size: clamp(1rem, 1.38vw, 1.2rem); line-height: 1.24; }
+.paper-briefs .lineup-story h3 { font: 600 clamp(1.06rem, 1.4vw, 1.26rem)/1.22 var(--sans); letter-spacing: -.025em; }
 .paper-briefs .lineup-meta { gap: 4px 6px; font-size: .72rem; }
-.paper-briefs .lineup-meta .topic-tag { font-size: .62rem; }
+.paper-briefs .lineup-meta .topic-tag { font-size: .67rem; }
 .paper-briefs .lineup-actions { flex-direction: column; gap: 2px; }
 .paper-briefs .lineup-actions .quiet-button { font-size: .72rem; padding: 3px 5px; min-height: 26px; }
 .paper-briefs .lineup-actions .icon-button { width: 29px; min-height: 30px; }
@@ -577,7 +571,7 @@ a.source-question:hover h3, .source-question a:hover, .thread-row a:hover { colo
 }
 @media (max-width: 920px) {
   .paper-grid:not(.single-lead) { grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 24px; }
-  .paper-briefs .lineup-row { grid-template-columns: 22px minmax(0, 1fr) auto; gap: 3px 5px; }
+  .paper-briefs .lineup-row { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 5px; }
   .paper-lead .tuner-name span { display: none; }
 }
 @media (max-width: 750px) {

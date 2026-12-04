@@ -1,5 +1,19 @@
 // Historical issues use original Openband copy. The references below are the underlying sources.
 const sources = {
+  hallyu: ['Victoria and Albert Museum', 'https://www.vam.ac.uk/exhibitions/hallyu-the-korean-wave'],
+  temperature: ['NOAA', 'https://www.noaa.gov/news/earth-had-its-6th-warmest-august-on-record'],
+  fed: ['Federal Reserve', 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20220921a.htm'],
+  ice: ['National Snow and Ice Data Center', 'https://nsidc.org/news-analyses/news-stories/arctic-sea-ice-has-reached-minimum-extent-2022'],
+  booker: ['The Booker Prizes', 'https://thebookerprizes.com/sites/default/files/2022-09/220906%20The%20Booker%20Prize%202022%20Shortlist%20announced%20-%20FOR%20IMMEDIATE%20RELEASE.pdf'],
+  berlin: ['World Athletics', 'https://worldathletics.org/competition/calendar-results/results/7176618'],
+  laver: ['Laver Cup', 'https://lavercup.com/news/2022/09/24/roger-federers-emotional-farewell-brings-down-the-house'],
+  bank: ['Bank of England', 'https://www.bankofengland.co.uk/-/media/boe/files/monetary-policy-summary-and-minutes/2022/september-2022.pdf'],
+  python: ['Python Software Foundation', 'https://www.python.org/downloads/release/python-3107/'],
+  income: ['Bureau of Economic Analysis', 'https://www.bea.gov/news/2022/personal-income-and-outlays-august-2022-and-annual-update'],
+  medicine: ['Nobel Assembly', 'https://www.nobelprize.org/prizes/medicine/2022/press-release/'],
+  literature: ['Swedish Academy', 'https://www.nobelprize.org/prizes/literature/2022/press-release/'],
+  charger: ['European Parliament', 'https://www.europarl.europa.eu/news/en/press-room/20220930IPR41928/long-awaited-common-charger-for-mobile-devices-will-be-a-reality-in-2024'],
+  jobs: ['Bureau of Labor Statistics', 'https://www.bls.gov/news.release/archives/empsit_10072022.htm'],
   impact: ['NASA', 'https://www.nasa.gov/news-release/nasas-dart-mission-hits-asteroid-in-first-ever-planetary-defense-test/'],
   camera: ['NASA / Johns Hopkins APL', 'https://www.nasa.gov/solar-system/darts-final-images-prior-to-impact/'],
   plan: ['NASA Planetary Defense', 'https://assets.science.nasa.gov/content/dam/science/cds/researchers/nac/pac/2021/06-PDCO-L.Johnson_Tagged.pdf#page=10'],
@@ -31,7 +45,7 @@ function article(id, day, key, title, excerpt, sections, options = {}) {
   const words = sections.join(' ').replace(/<[^>]*>/g, '').trim().split(/\s+/).length;
   articles.set(id, {
     id, title, excerpt, day, published: day, publisher, url, domain: new URL(url).hostname,
-    byline: 'Openband science desk', reader_label: 'Openband source note · Based on ' + publisher,
+    byline: 'Openband ' + (options.topic || 'Science').toLowerCase() + ' desk', reader_label: 'Openband source note · Based on ' + publisher,
     topic: options.topic || 'Science', image: '', full_text: true, body, preview: false,
     resolved: 1, paywalled: false, snapshot: null, archive_provider: null,
     minutes: Math.max(1, Math.ceil(words / 200)),
@@ -142,6 +156,90 @@ article(304, '2022-10-05', 'starCamera', 'A navigation camera finds fresh detail
   ]);
 
 
+article(108, '2022-09-21', 'fed', 'The Fed raises its benchmark rate above 3 percent',
+  'Another rate increase brings the US target range to 3–3.25 percent as the central bank wrestles with inflation.', [
+    'At its September meeting the Federal Reserve raised the target for overnight lending between banks. The range matters beyond that market because it influences the cost of borrowing for households and businesses.',
+    'The committee described a US economy pulling in different directions. Hiring remained strong while spending and production were growing slowly. The statement signaled further rate increases and left their size for later meetings.',
+  ], { topic: 'Business' });
+
+article(109, '2022-09-22', 'ice', 'Arctic sea ice reaches its late-summer low',
+  'Satellite observations put the preliminary September minimum at 4.67 million square kilometres, tied for tenth lowest in the record.', [
+    'On a map of the Arctic Ocean, the ice edge creeps back each summer before expanding in autumn. Scientists tracking the 2022 melt provisionally put the turning point on September 18.',
+    'The measurement describes the extent of ocean covered by ice. It leaves another question open: how thick was the ice that survived the summer? The record also gives a longer perspective. All sixteen of its smallest annual minima had occurred in the most recent sixteen years.',
+  ], { topic: 'Climate' });
+
+article(110, '2022-09-06', 'booker', 'Six novels make the Booker shortlist',
+  'A Sri Lankan murder mystery and a short Irish novel about a town keeping a secret sit side by side on this year’s list.', [
+    'The six finalists offer very different starting points for a reader. Claire Keegan’s Small Things Like These follows an Irish community and its silences. Shehan Karunatilaka’s The Seven Moons of Maali Almeida gives its investigation to a dead photographer.',
+    'The other four books are Percival Everett’s The Trees, NoViolet Bulawayo’s Glory, Alan Garner’s Treacle Walker and Elizabeth Strout’s Oh William! The shortlist is a useful reading list even before the judges pick a winner.',
+  ], { topic: 'Culture' });
+
+article(111, '2022-09-25', 'berlin', 'Kipchoge runs Berlin in two hours, one minute and nine seconds',
+  'Across 42.195 kilometres, Eliud Kipchoge averaged under three minutes per kilometre.', [
+    'The men’s result sheet from Berlin begins with a striking set of digits: 2:01:09. Converting the finish time into a kilometre split gives a little over two minutes and fifty-two seconds.',
+    'That average is a way of grasping the distance. Imagine holding it to the first kilometre marker, then having to do it forty-one more times with another 195 metres left at the end.',
+  ], { topic: 'Sports' });
+
+article(112, '2022-09-24', 'laver', 'Federer plays his last match on Nadal’s side of the net',
+  'London saw the longtime rivals pair up in doubles. The deciding tiebreak went to Jack Sock and Frances Tiafoe, 11–9.', [
+    'For Roger Federer’s farewell, the opponent who once stood between him and so many titles was his partner. Federer and Rafael Nadal took the opening set 6–4 before the American pair forced a deciding match tiebreak.',
+    'Federer and Nadal had a match point. Sock and Tiafoe came back to win, leaving a close loss on the scorecard for an evening remembered for the two players sitting together afterward.',
+  ], { topic: 'Sports' });
+
+article(113, '2022-09-22', 'bank', 'Nine central bankers agree on direction, split three ways on distance',
+  'Every member of Britain’s rate-setting committee wanted a rise. The votes divided over just how far to go.', [
+    'Five members backed a half-point increase to 2.25 percent. Three wanted a three-quarter-point rise and one argued for a quarter point. Looking only at the final rate hides the range of judgments in the room.',
+    'The bank’s minutes put household purchasing power alongside wholesale gas prices and inflation. Readers looking for the debate behind the headline rate can start with that vote.',
+  ], { topic: 'Business' });
+
+article(114, '2022-09-06', 'python', 'When two lists disagree, Python can tell you',
+  'The Python 3.10 release notes highlight a small option that makes an everyday programming mistake easier to spot.', [
+    'Say you have a list of runners and a second list of finishing times. Python’s zip function pairs each runner with a time. Normally it stops when the shorter list runs out, leaving you with no warning that a row went missing.',
+    'With strict mode enabled, mismatched lengths raise an error. The feature arrived with the 3.10 series and appears in the notes accompanying its September maintenance release.',
+  ], { topic: 'Technology' });
+
+article(115, '2022-09-24', 'hallyu', 'London’s V&A opens its doors to the Korean Wave',
+  'K-pop costumes, film props and a dance challenge share a gallery in a new exhibition about South Korean popular culture.', [
+    'A stage outfit in a glass case tells you how a performer wanted to look. Trying the choreography gives you another piece of the performance. Hallyu!, which opened on September 24, makes room for both.',
+    'The exhibition follows the connections between music, film, television, beauty and fashion. Fans are part of that story too: a dance or costume can travel far beyond the audience that first saw it.',
+  ], { topic: 'Culture' });
+
+article(116, '2022-09-14', 'temperature', 'How warm was August? NOAA puts the month in a 143-year record',
+  'The global average placed sixth among Augusts in NOAA’s September analysis. That ranking combines temperatures over land and ocean.', [
+    'A thermometer records the air at one place. NOAA’s monthly measure gathers observations into a global picture and compares August with the same month in earlier years.',
+    'A local cold spell can coexist with an unusually warm world average. They describe different areas. The global figure is most useful alongside the map of where temperatures departed from their usual range.',
+  ], { topic: 'Climate' });
+
+article(204, '2022-09-30', 'income', 'US households spent more in August',
+  'Spending rose 0.4 percent from July, according to the first August figures. Personal income rose 0.3 percent.', [
+    'The Bureau of Economic Analysis tallies what Americans receive and what they spend in a monthly report. Its first August estimate put the rise in spending at $67.5 billion.',
+    'Both figures are changes in current dollars. Prices matter when interpreting them: a household can spend more at the checkout while taking home the same basket of goods. The report separately tracks inflation-adjusted spending.',
+  ], { topic: 'Business' });
+
+article(205, '2022-10-03', 'medicine', 'A finger bone helped rewrite the human family tree',
+  'The medicine Nobel goes to Svante Pääbo for research into our extinct relatives. One small Siberian bone supplied an unexpected branch.', [
+    'A tiny finger bone from Denisova Cave held an extraordinary clue. Its DNA revealed a group distinct from both Neanderthals and modern humans. The discovery gave researchers a name and a new branch to investigate: the Denisovans.',
+    'Pääbo and his colleagues also assembled a Neanderthal genome. Comparisons with people living today revealed that these lineages had met and had children together. Evidence of that contact survives in human DNA.',
+  ]);
+
+article(305, '2022-10-06', 'literature', 'Annie Ernaux wins the literature Nobel',
+  'The Swedish Academy recognizes a French writer who uses her own memories to examine the social worlds that shaped them.', [
+    'Annie Ernaux draws on her life and the lives of people around her. The prize announcement singles out the way her work traces social pressures through what might first appear to be a private memory.',
+    'That opens up a way into her books. Follow one domestic detail and ask who can afford it, who is expected to look after it, and who gets to remember it differently.',
+  ], { topic: 'Culture' });
+
+article(306, '2022-10-04', 'charger', 'Europe’s common charger clears a parliamentary vote',
+  'The European Parliament backed a USB-C requirement for new phones and other portable electronics sold in the EU.', [
+    'A drawer full of aging charging cables helps explain the appeal. The measure passed by Parliament would give several categories of new devices the same charging port and let buyers choose whether to purchase a charger.',
+    'The date matters to shoppers. Parliament’s vote was a legislative step toward rules for future products. A phone already on a shop shelf did not change overnight.',
+  ], { topic: 'Technology' });
+
+article(307, '2022-10-07', 'jobs', 'US payrolls add 263,000 jobs in September',
+  'September’s initial jobs report puts unemployment at 3.5 percent. The two headline figures come from different surveys.', [
+    'The monthly tally of payroll jobs asks employers how many positions are on their books. A separate survey asks people whether they are working or looking for a job. The two numbers answer related questions from different sides of the workplace.',
+    'The Bureau of Labor Statistics reported 263,000 additional nonfarm payroll jobs. Leisure and hospitality and health care were among the industries adding workers.',
+  ], { topic: 'Business' });
+
 // The edition carries a short catalogue entry. Load the complete six-part
 // reading only when the reader opens it, or use the bundled offline copy.
 articles.set(203, {
@@ -170,6 +268,7 @@ const angle = (id, role, question, contribution) => ({ id, role, question, contr
 export const paper = {
   articles,
   literarySelection,
+  discovery: [104, 105, 106, 108, 109, 110, 111, 112, 113, 114, 115, 116, 204, 205, 303, 304, 305, 306, 307],
   editions: {
     '2022-09-27': {
       stories: [
@@ -181,7 +280,7 @@ export const paper = {
           { title: 'How to read the DART experiment', publisher: 'Openband · Illustrated field guide', page: 1, url: guideURL },
           { title: 'The original mission diagram', publisher: 'NASA Planetary Defense', page: 10, url: sources.plan[1] },
         ] }),
-        story(12, 2, 104), story(13, 3, 105), story(14, 4, 106),
+        story(15, 7, 108), story(16, 8, 109), story(17, 9, 110), story(18, 10, 111),
       ],
       feature: { id: 107, reason: 'Two summer images turn a familiar reservoir into a lesson in reading a changing landscape.' },
     },
@@ -189,7 +288,7 @@ export const paper = {
       stories: [story(21, 5, 201, { coverage: [
         angle(201, 'Mission report', 'What did this flyby bring into view?', 'The flight team locates the observation and sets it beside the earlier Galileo pass.'),
         angle(202, 'Image guide', 'Why look where the shadows are longest?', 'Read the ridges and troughs using the geometry of a low Sun.'),
-      ] })],
+      ] }), story(22, 11, 204), story(23, 12, 205), story(24, 13, 112)],
       feature: { id: 203, reason: 'Spend the quieter edition with an Arctic explorer and the stranger his crew pulls aboard.' },
     },
     '2022-10-12': {
@@ -199,12 +298,15 @@ export const paper = {
           angle(302, 'Telescope observations', 'What happened to the material that flew off?', 'Two observatories follow the debris at different wavelengths.'),
           angle(103, 'Background', 'Why was this change measurable?', 'Return to the original design and the clock built into a two-body system.'),
         ] }),
-        story(32, 5, 304), story(33, 6, 303),
+        story(32, 5, 304), story(34, 14, 306), story(35, 15, 305), story(36, 16, 307),
       ],
       feature: null,
     },
   },
   threads: {
+    7: 'Federal Reserve rate decisions', 8: 'Arctic summer sea ice', 9: 'The Booker shortlist',
+    10: 'The Berlin Marathon', 11: 'US consumer spending', 12: 'Ancient DNA',
+    13: 'Federer’s farewell', 14: 'Europe’s common charger', 15: 'The literature Nobel', 16: 'US employment',
     1: 'DART and the orbit of Dimorphos', 2: 'Artemis I launch preparations',
     3: 'Jupiter at opposition', 4: 'Webb observes Neptune', 5: 'Juno at Europa', 6: 'Crew-5 aboard the space station',
   },
