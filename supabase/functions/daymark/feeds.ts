@@ -1004,6 +1004,47 @@ function categorize(
   return fallback;
 }
 
+export function cleanExcerpt(value: string, title: string, url: string, body = ""): string {
+  let text = value.trim();
+  if (/\blive(?:\s+(?:news|updates|blog))?\s*$/i.test(title) && /(?:[–—|]| - )\s*[^–—|]*\blive/i.test(title)) {
+    const subject = title.split(/\s+[–—|-]\s+/)[0].toLowerCase();
+    const subjectWords = new Set(subject.match(/[a-z]{4,}/g) ?? []);
+    for (const word of ["says", "after", "with", "will", "from", "over", "that", "this", "have", "before"]) subjectWords.delete(word);
+    const sections = text.split(/\b(Sign up for|Hello and welcome|Elsewhere|Meanwhile|Continue reading)\b/i, 2);
+    const entry = sections[0].split(/(?<=[.!?])\s+/)[0].trim();
+    const matches = new Set((entry.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter(word => subjectWords.has(word)));
+    // A merged live-blog teaser has no trustworthy boundary. Omit it unless
+    // the first complete sentence independently matches the headline.
+    if (matches.size < 2 || (!/[.!?]$/.test(entry) && !/^(elsewhere|meanwhile)$/i.test(sections[1] ?? "")) || /…$|[’”]\s+[A-Z]/.test(entry)) return "";
+    text = entry;
+  }
+  if (/^https?:\/\/(?:apod\.)?nasa\.gov\/apod\//i.test(url) || /^APOD:/i.test(title)) {
+    const explanationPattern = /\bExplanation:\s*(.+?)(?=\s+(?:Tomorrow.s picture|Authors? & Editors?):|$)/i;
+    const plainBody = body.includes("<") ? sanitizeMarkup(body, url).text : body;
+    const explanation = text.match(explanationPattern) || plainBody.match(explanationPattern);
+    if (explanation) {
+      const sentences = explanation[1].trim().split(/(?<=[.!?])\s+(?=[A-Z])/);
+      text = sentences.find(sentence => sentence.length >= 45 && /\.$/.test(sentence) && !/^(That is what|Technically, this means)/i.test(sentence)) ??
+        sentences.find(sentence => !sentence.endsWith("?")) ?? "";
+    }
+    else if (/APOD Science APOD|Today.s APOD Archive|Discover the cosmos!/i.test(text)) return "";
+  }
+  // Strip a repeated headline only at a word boundary.
+  if (title && text.toLowerCase().startsWith(title.toLowerCase())) {
+    const tail = text.slice(title.length);
+    if (!tail || /^[\s.:–—-]/.test(tail)) text = tail.replace(/^[\s.:–—-]+/, "");
+  }
+  const sentences = text.split(/(?<=[.!?])\s+/, 2);
+  if (sentences.length > 1) {
+    const words = (sentence: string) => new Set(sentence.toLowerCase().match(/[a-z0-9]{4,}/g));
+    const first = words(sentences[0]);
+    const second = words(sentences[1]);
+    const shared = [...first].filter(word => second.has(word)).length;
+    if (shared >= 5 && shared / Math.max(first.size, second.size) >= 0.75) text = sentences[0].trim();
+  }
+  return shorten(text);
+}
+
 function shorten(value: string): string {
   if (value.length <= 335) return value;
   const clipped = value.slice(0, 334);
@@ -1103,7 +1144,10 @@ export function parseFeed(
         canonical,
       )
       : { html: "", text: "", image: "" };
-    const summary = sanitizeMarkup(rawSummary, canonical).text.replace(
+    const summaryMarkup = sanitizeMarkup(rawSummary, canonical);
+    const guardianParagraph = /(^|\.)theguardian\.com$/i.test(host)
+      ? summaryMarkup.html.match(/<p>([\s\S]*?)<\/p>/i)?.[1] : undefined;
+    const summary = (guardianParagraph ? sanitizeMarkup(guardianParagraph, canonical).text : summaryMarkup.text).replace(
       /\s*Continue reading\s*[.…]*$/i,
       "",
     );
@@ -1129,7 +1173,7 @@ export function parseFeed(
         feed.name || name || host,
       domain: host,
       title,
-      excerpt: shorten(summary || body.text),
+      excerpt: cleanExcerpt(summary || body.text, title, canonical, body.text),
       body: body.text && !teaser ? body.html : "",
       image: imageFor(item, canonical) || body.image,
       topic: categorize(title, categories, feed.topic),

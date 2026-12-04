@@ -316,7 +316,11 @@ async function getData(path: string, url: URL): Promise<unknown> {
     return details;
   }
   if (path === "/api/preferences") return await store.preferences();
-  if (path === "/api/saved") return await store.saved();
+  if (path === "/api/saved") {
+    if (url.searchParams.get("stories") !== "1") return await store.saved();
+    const [stories, articles] = await Promise.all([store.savedStories(), store.saved()]);
+    return [...stories, ...articles];
+  }
   if (path === "/api/refresh") {
     return await store.job("refresh") || { status: "idle" };
   }
@@ -335,6 +339,11 @@ async function postData(
   if (path === "/api/refresh") {
     const result = await refresh();
     return [result, result.status === "running" ? 202 : 200];
+  }
+  const bookmark = path.match(/^\/api\/stories\/(\d+)\/save$/);
+  if (bookmark) {
+    if (typeof data.value !== "boolean") throw new RequestError(400, "Choose a bookmark setting.");
+    return [await store.saveStory(identifier(bookmark[1]), data.value)];
   }
   const threadAction = path.match(/^\/api\/threads\/(\d+)\/(follow|seen)$/);
   if (threadAction) {

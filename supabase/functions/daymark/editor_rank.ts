@@ -383,6 +383,20 @@ export function isShoppingDeal(title: string): boolean {
     .test(title);
 }
 
+/** Leave sales listings and interactive games out of the daily paper. */
+export function routinePromotion(title: string): boolean {
+  return /\b(?:best\b.{0,65}\bdeals|(?:black friday|cyber monday)\b.{0,35}\bdeals|deals (?:we.ve found|on .+? for)|(?:league|table|score) predictor\b.{0,65}\b(?:play|try|predict)|(?:play|try) (?:our |the )?(?:table|league|score) predictor)\b/i.test(title);
+}
+
+type PublishedLead = Pick<EditorialArticle, "id" | "title">;
+
+export function freshReports<T extends PublishedLead>(reports: T[], previous: PublishedLead[]): T[] {
+  const ids = new Set(previous.map(item => String(item.id)));
+  const headline = (title: string) => dispatchTokens(title).join(" ");
+  const titles = new Set(previous.map(item => headline(item.title)).filter(Boolean));
+  return reports.filter(item => !ids.has(String(item.id)) && !titles.has(headline(item.title)) && !routinePromotion(item.title));
+}
+
 export function personalPage(
   articles: EditorialArticle[],
   shown: Set<string>,
@@ -413,7 +427,7 @@ export function personalPage(
     const id = String(article.id);
     const followsTopic = followedTopics.has(article.topic);
     if (
-      shown.has(id) || muted.has(id)
+      shown.has(id) || muted.has(id) || routinePromotion(article.title)
     ) continue;
     const age = Math.max(0, (cutoff - Date.parse(article.published)) / HOUR);
     const publisher = sourceSignal.get(article.domain) ?? 0;

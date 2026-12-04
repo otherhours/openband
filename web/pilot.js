@@ -50,7 +50,7 @@
       const coverage = (raw.coverage || [{ id: lead.id }]).map(angle => ({ ...detail(angle.id), ...angle }));
       return { id: raw.id, thread_id: raw.thread_id, day, position: index + 1,
         title: raw.title || lead.title, excerpt: lead.excerpt, credit: 'Openband science desk',
-        image: '', topic: lead.topic, coverage, evidence: raw.evidence || [] };
+        saved: Boolean(current.savedStories?.[raw.id]), image: '', topic: lead.topic, coverage, evidence: raw.evidence || [] };
     };
     const thread = (id, through = current.reached) => {
       if (!paper.threads[id]) return fail('Story thread not found.');
@@ -136,7 +136,21 @@
         return { ok: true };
       }
     }
-    if (route === 'saved') return Object.keys(current.saved).filter(id => current.saved[id]).map(id => detail(id));
+    const bookmark = route.match(/^stories\/(\d+)\/save$/);
+    if (bookmark) {
+      current.savedStories ??= {};
+      current.savedStories[bookmark[1]] = payload.value;
+      persist(current);
+      return { saved: payload.value };
+    }
+    if (route === 'saved') {
+      const articles = Object.keys(current.saved).filter(id => current.saved[id]).map(id => detail(id));
+      if (url.searchParams.get('stories') !== '1') return articles;
+      const stories = dates.flatMap(day => paper.editions[day].stories
+        .filter(raw => current.savedStories?.[raw.id])
+        .map(raw => ({ ...issueStory(raw, day, 0), kind: 'story' })));
+      return [...stories, ...articles];
+    }
     if (route === 'refresh') {
       if (payload !== undefined) fail('These are published sample editions. Choose a different date to explore another issue.', 409);
       return { status: 'idle' };

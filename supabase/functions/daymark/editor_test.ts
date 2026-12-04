@@ -2,6 +2,7 @@ import {
   currentDay,
   distinctReports,
   frontPage,
+  freshReports,
   groupStories,
   isEditionDay,
   personalPage,
@@ -194,4 +195,21 @@ Deno.test("source questions preserve attribution and avoid inventing a contribut
     title: "Interview: What comes next for the telescope?",
   });
   equal(sourceNote(interview, false).question, interview.title);
+});
+
+Deno.test("a returning reader gets one new story when six of yesterday’s seven leads recur", () => {
+  const prior = Array.from({length: 7}, (_, i) => article(i + 1, {title: "Local council votes on district " + i}));
+  const update = article(20, {title: "Coalition talks collapse after the council vote"});
+  const pool = [...prior.slice(0, 5), {...prior[5], id: 19}, update];
+  const fresh = freshReports(pool, prior);
+  equal(frontPage(fresh, Date.parse(update.published), domain => domain).map(story => story.lead.id), [20]);
+  equal(freshReports(prior, prior), []);
+});
+
+Deno.test("following a source does not admit its deal roundup or interactive predictor", () => {
+  const pool = ["Best Cyber Monday Nintendo Switch 2 Deals", "Premier League predictor - play and see how the table could look!",
+    "Kindle Paperwhite review: Page-turn buttons are back", "Mars rover identifies a new rock formation"].map(
+    (title, i) => article(i + 1, {title, following: 1}),
+  );
+  equal(personalPage(pool, new Set(), new Set(), [], Date.parse(pool[0].published)).map(pick => pick.articleId), [3, 4]);
 });
