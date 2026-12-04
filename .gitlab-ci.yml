@@ -1,3 +1,8 @@
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+
 workflow:
   auto_cancel:
     on_new_commit: conservative
@@ -20,6 +25,8 @@ default:
   timeout: 15 minutes
 
 variables:
+  GITLAB_ADVANCED_SAST_ENABLED: "true"
+  AST_ENABLE_MR_PIPELINES: "true"
   WRANGLER_SEND_METRICS: "false"
 
 scan-secrets:
