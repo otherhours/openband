@@ -37,6 +37,34 @@ try {
         await route.fulfill({ status: 404, body: 'Missing ' + url.pathname });
       }
     });
+    // A slow optional request must never hold the signed-in edition behind Loading.
+    if (width === 1280) {
+      const day = '2026-12-03';
+      let releaseFollowing;
+      const gate = new Promise(resolve => { releaseFollowing = resolve; });
+      const signedIn = async route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/api/following') await gate;
+        const responses = {
+          '/api/auth/session': { enabled: true, authenticated: true },
+          '/api/edition': { today: day, dates: [day], edition: { day, stories: [], recommendations: [] } },
+          '/api/following': { threads: [], resume: [] },
+          '/api/refresh': { status: 'done' },
+        };
+        assert.ok(Object.hasOwn(responses, path), path);
+        await route.fulfill({ json: responses[path] });
+      };
+      await page.route(origin + '/api/**', signedIn);
+      const pending = page.waitForRequest(origin + '/api/following');
+      try {
+        await page.goto(origin, { waitUntil: 'domcontentloaded' });
+        await pending;
+        await page.getByRole('heading', { name: 'No stories in this edition' }).waitFor({ timeout: 5000 });
+      } finally {
+        releaseFollowing();
+        await page.unroute(origin + '/api/**', signedIn);
+      }
+    }
     await page.route(origin + '/api/auth/session', route => route.fulfill({
       json: { enabled: true, authenticated: false },
     }));

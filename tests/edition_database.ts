@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import postgres from "npm:postgres@3.4.9";
 import { preferFeature, splitThread } from "../scripts/editorial-maintenance.ts";
-import { database, store } from "../supabase/functions/daymark/storage.ts";
+import { database, store, withDatabase } from "../supabase/functions/daymark/storage.ts";
 import { publish } from "../supabase/functions/daymark/editor.ts";
 import {
   editionDecisions,
@@ -43,8 +43,15 @@ try {
     }
   }
   Deno.env.set("DAYMARK_DATABASE_URL", url);
-  const sql = database();
-  try {
+  await withDatabase(async () => {
+    const sql = database();
+    // A request holding its only connection must not block another reader.
+    await sql.begin(async () => {
+      await withDatabase(async () => {
+        assert.notEqual(database(), sql);
+        await database()`select 1`;
+      });
+    });
     await sql`set role daymark_app`;
     async function seed(title: string, slug: string, day: string, body = "") {
       const [article] = await admin`insert into daymark.article
@@ -172,9 +179,7 @@ try {
     console.log(
       "Verified migrations, legacy edition, publishing, feature, following, decisions and resume as daymark_app.",
     );
-  } finally {
-    await sql.end();
-  }
+  });
 } finally {
   await admin.end();
 }

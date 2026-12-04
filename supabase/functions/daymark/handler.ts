@@ -4,7 +4,7 @@ import { AuthError, createAuth } from "./auth.ts";
 import { currentDay, publish } from "./editor.ts";
 import { fetchFeed, normalizeURL } from "./feeds.ts";
 import { readPublicArticle } from "./reader.ts";
-import { database, StorageError, store, TOPICS } from "./storage.ts";
+import { database, StorageError, store, TOPICS, withDatabase } from "./storage.ts";
 import type { Article, JobState } from "./storage.ts";
 
 import {
@@ -491,7 +491,11 @@ async function postData(
   throw new RequestError(404, "Page not found.");
 }
 
-export async function handle(request: Request): Promise<Response> {
+export function handle(request: Request): Promise<Response> {
+  return withDatabase(() => handleRequest(request));
+}
+
+async function handleRequest(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const path = apiPath(url);
   let cookies: string[] = [];

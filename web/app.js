@@ -457,7 +457,18 @@ function threadRow(thread) {
   </article>`;
 }
 
-function editionPage(data, params, following) {
+async function loadEditionUpdates(container, day) {
+  try {
+    const following = await api('following', undefined, AbortSignal.timeout(8000));
+    if (!container.isConnected) return;
+    const updates = following.threads.filter(thread => thread.unread && thread.latest?.day <= day);
+    if (updates.length) container.insertAdjacentHTML('beforeend', `<section class="updates-panel"><div class="lineup-heading"><h2>Since you last read</h2>${link('Following ' + glyph('next'), locationFor({ page: 'following' }), 'subtle-link')}</div>${updates.map(threadRow).join('')}</section>`);
+  } catch {
+    // The briefing remains readable when the optional following service is slow.
+  }
+}
+
+function editionPage(data, params) {
   const { edition } = data;
   const day = edition?.day || params.date || data.today;
   const personal = params.view === 'for-you';
@@ -472,9 +483,7 @@ function editionPage(data, params, following) {
     ${dateBar(data, day)}</header><div class="edition-progress" id="edition-progress" role="status" hidden></div>`;
   if (!edition) return header + empty('Off the air', day === data.today ? 'Refresh your feeds to publish today’s edition.' : 'Choose another date to browse a published edition.',
     day === data.today ? '<button type="button" class="primary" data-action="refresh">Refresh feeds</button>' : '');
-  const updates = (following?.threads || []).filter(thread => thread.unread && thread.latest?.day <= day);
-  const after = personal ? '' : `<div class="paper-after">${featureSection(edition.feature, day)}
-    ${updates.length ? `<section class="updates-panel"><div class="lineup-heading"><h2>Since you last read</h2>${link('Following ' + glyph('next'), locationFor({ page: 'following' }), 'subtle-link')}</div>${updates.map(threadRow).join('')}</section>` : ''}</div>`;
+  const after = personal ? '' : `<div class="paper-after">${featureSection(edition.feature, day)}</div>`;
   if (!items.length && !personal && edition.feature) return header + empty('A quiet morning', 'Today’s feature is ready below.') + after;
   if (!items.length) return header + empty(personal ? 'Find your frequency' : 'No stories in this edition', personal ? 'Follow topics or sources to shape your next personal edition.' : 'Choose another edition from the date menu.',
     personal ? link('Explore sources', locationFor({ page: 'sources' }), 'primary') : '') + after;
@@ -857,11 +866,7 @@ async function render(options = {}) {
       html = sourcesPage(await get('preferences'));
     } else {
       const imported = await importDecisions();
-      const loadUpdates = () => !params.story && !params.view ? get('following').catch(() => null) : null;
-      const editionRequest = get(editionPath);
-      // Selecting a sample date advances its historical clock before checking for updates.
-      const updatesRequest = pilot ? editionRequest.then(loadUpdates) : loadUpdates();
-      const [data, following] = await Promise.all([editionRequest, updatesRequest]);
+      const data = await get(editionPath);
       if (token !== renderToken) return;
       applyEditionDecisions(data.edition, imported);
       const story = params.story && data.edition?.stories.find((item) => item.id === Number(params.story));
@@ -874,11 +879,13 @@ async function render(options = {}) {
         }
       } else if (params.story) {
         html = empty('Story unavailable', 'This story is not part of the selected edition.', link('Back to the edition', locationFor({ date: params.date }), 'primary'));
-      } else html = editionPage(data, params, following);
+      } else html = editionPage(data, params);
     }
     if (token !== renderToken) return;
     if (articleId || params.story) recordOpened(params);
     main.innerHTML = html;
+    const updatesContainer = main.querySelector('.paper-after');
+    if (updatesContainer && dial) void loadEditionUpdates(updatesContainer, dial.day);
     const heading = main.querySelector('h1');
     if (displayedArticle) {
       const article = displayedArticle;
