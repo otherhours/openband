@@ -53,6 +53,10 @@ try {
       });
     });
     await sql`set role daymark_app`;
+    const settings = await store.preferences();
+    assert.ok(settings.feeds.some(feed => feed.name === "BBC News"));
+    assert.ok(Array.isArray(settings.following) && Array.isArray(settings.paywalls));
+    assert.equal(typeof settings.fewer_deals, "boolean");
     async function seed(title: string, slug: string, day: string, body = "") {
       const [article] = await admin`insert into daymark.article
         (title,url,domain,publisher,topic,excerpt,body,image,published,first_seen,resolved)

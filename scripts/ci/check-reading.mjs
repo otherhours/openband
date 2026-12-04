@@ -66,9 +66,9 @@ try {
         const followingResponse = page.waitForResponse(origin + '/api/following');
         releaseFollowing();
         await (await followingResponse).finished();
-        await page.getByRole('link', { name: 'Saved', exact: true }).click();
+        await page.getByRole('link', { name: 'Library', exact: true }).click();
         await page.getByRole('heading', { name: 'Keep a good find' }).waitFor();
-        for (const name of ['Today', 'Saved', 'For you']) {
+        for (const name of ['Today', 'Saved', 'Today', 'For you']) {
           const before = requests.length;
           await page.getByRole('link', { name, exact: true }).click();
           const heading = { Today: 'No stories in this edition', Saved: 'Keep a good find', 'For you': 'Find your frequency' }[name];
@@ -104,7 +104,18 @@ try {
     assert.match(await page.locator('#tuned-title').innerText(), /DART/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.screenshot({ path: 'reading-checks/today-' + width + '.png', fullPage: true });
+    if (width === 390) {
+      const second = await page.locator('.lineup-story h3').first().boundingBox();
+      assert.ok(second && second.y + second.height <= 844, 'Second headline should fit on a phone');
+    }
+    await page.getByRole('button', { name: 'Save story', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove saved story' }).waitFor();
+    await page.getByRole('link', { name: 'Library', exact: true }).click();
+    await page.getByRole('link', { name: /DART hits its asteroid/ }).waitFor();
+    await page.getByRole('link', { name: 'Today', exact: true }).click();
     await page.locator('#tuned-title').click();
+    await page.locator('.article-body p').first().waitFor();
+    await page.getByRole('link', { name: 'Story background and references' }).click();
     await page.getByRole('button', { name: 'Follow story', exact: true }).click();
     await page.getByRole('button', { name: 'Following story', exact: true }).waitFor();
     await page.getByRole('link', { name: 'How to read the DART experiment', exact: true }).click();
@@ -119,7 +130,13 @@ try {
     await page.goBack();
     await page.locator('.dossier').waitFor();
     await page.screenshot({ path: 'reading-checks/story-' + width + '.png', fullPage: true });
-    await page.locator('.dossier [data-back]').click();
+    await page.getByRole('link', { name: 'Today', exact: true }).click();
+    await page.locator('#tuned-title').click();
+    for (const action of ['Finish and continue', 'Skip', 'Finish and continue', 'Finish edition']) {
+      await page.getByRole('navigation', { name: 'Continue the edition' })
+        .getByRole('button', { name: new RegExp('^' + action) }).click();
+    }
+    await page.getByText('4 of 4 covered').waitFor();
     await page.locator('#edition-select').selectOption('2022-10-03');
     await page.waitForFunction(() => document.querySelector('#tuned-title') && !document.querySelector('.lineup-row'));
     assert.match(await page.locator('.paper-feature').innerText(), /Frankenstein/i);

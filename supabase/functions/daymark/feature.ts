@@ -1,4 +1,4 @@
-import { isShoppingDeal } from "./editor_rank.ts";
+import { isShoppingDeal, routinePromotion } from "./editor_rank.ts";
 import { sanitizeMarkup } from "./feeds.ts";
 import { feedPreview } from "./reader.ts";
 
@@ -20,7 +20,7 @@ export function featurePick(
 ): { article: FeatureCandidate; reason: string; minutes: number } | null {
   for (const article of candidates) {
     if (
-      isShoppingDeal(article.title) || feedPreview(article.body, article.url)
+      routinePromotion(article.title) || isShoppingDeal(article.title) || feedPreview(article.body, article.url)
     ) continue;
     const text = sanitizeMarkup(article.body).text;
     const words =

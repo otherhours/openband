@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import {
+  cleanExcerpt,
   connectionFailureKinds,
   isPublicIP,
   normalizeURL,
@@ -298,4 +299,24 @@ Deno.test("native transport recognizes shortcuts for HEAD, 304, and redirects", 
     ),
     /oversized/,
   );
+});
+
+Deno.test("edition excerpts drop APOD navigation and repeated introductions", () => {
+  const title = "APOD: Northern Mercury";
+  const url = "https://apod.nasa.gov/apod/example.html";
+  const menu = "APOD Science APOD Today’s APOD Archive";
+  assert.equal(cleanExcerpt(menu, title, url), "");
+  assert.equal(cleanExcerpt(menu, title, url, "Explanation: Ice reflects radar. Tomorrow's picture: Orion"), "Ice reflects radar.");
+  const lead = "Astronomers found ancient ice inside Mercury craters.";
+  assert.equal(cleanExcerpt(lead + " " + lead, "", url), lead);
+  assert.equal(cleanExcerpt(lead, lead, url), "");
+});
+
+Deno.test("edition previews recover APOD captions and suppress unrelated live entries", () => {
+  assert.equal(cleanExcerpt("Today’s APOD Archive", "APOD: Mercury", "https://science.nasa.gov/image-article/mercury",
+    "<p><strong>Explanation:</strong> Mercury’s shadowy north pole appears in this selfie. A camera took the photo.</p>"),
+    "Mercury’s shadowy north pole appears in this selfie.");
+  const title = "Germany summons Russian ambassador over embassy damage – Europe live";
+  assert.equal(cleanExcerpt("Germany confirmed embassy damage. Elsewhere, a Spanish vote is underway.", title, ""), "Germany confirmed embassy damage.");
+  assert.equal(cleanExcerpt("A Spanish vote is underway.", title, ""), "");
 });

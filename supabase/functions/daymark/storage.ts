@@ -4,7 +4,7 @@ import { feedPreview } from "./reader.ts";
 import { isShoppingDeal } from "./editor_rank.ts";
 import postgres from "npm:postgres@3.4.9";
 
-import { type ArticleInput, timestamp } from "./feeds.ts";
+import { type ArticleInput, cleanExcerpt, timestamp } from "./feeds.ts";
 
 export const TOPICS = [
   "World",
@@ -82,7 +82,7 @@ type Story = {
 };
 type Coverage = Article & { is_background: boolean; story_id: number; role: string | null; question: string | null; contribution: string | null };
 type Feature = Article & { minutes: number; reason: string };
-type Recommendation = Article & { reason: string };
+type Recommendation = Article & { reason: string; caption: string };
 type ArticleDetails = Article & { body: string; position?: number; reading_position?: Progress | null };
 
 export class StorageError extends Error {
@@ -201,7 +201,8 @@ async function ingest(
     INSERT INTO daymark.article ${sql(rows)}
     ON CONFLICT (url) DO UPDATE SET
       body = CASE WHEN article.body = '' THEN excluded.body ELSE article.body END,
-      author = COALESCE(article.author, excluded.author)
+      author = COALESCE(article.author, excluded.author),
+      excerpt = CASE WHEN excluded.excerpt != '' THEN excluded.excerpt ELSE article.excerpt END
     RETURNING id
   `;
   const links = articles.map(({ id }) => ({ feed_id: feedId, article_id: id }));
@@ -225,7 +226,11 @@ export const store = {
 
     const [stories, coverage, recommendations, [feature]] = await Promise.all([
       sql<Story[]>`
-        SELECT st.*, ts.thread_id FROM daymark.story st LEFT JOIN daymark.thread_story ts ON ts.story_id = st.id WHERE st.day = ${requested} ORDER BY st.position
+        SELECT st.*, ts.thread_id, b.story_id IS NOT NULL AS saved
+        FROM daymark.story st
+        LEFT JOIN daymark.thread_story ts ON ts.story_id = st.id
+        LEFT JOIN daymark.story_bookmark b ON b.story_id = st.id
+        WHERE st.day = ${requested} ORDER BY st.position
       `,
       sql<Coverage[]>`
         SELECT c.story_id, c.role, c.question, c.contribution, c.is_background, ${articleFields(sql)}
@@ -237,7 +242,7 @@ export const store = {
         ORDER BY st.position, c.position
       `,
       sql<Recommendation[]>`
-        SELECT ${articleFields(sql)}, r.reason
+        SELECT ${articleFields(sql)}, r.reason, CASE WHEN a.title ILIKE 'APOD:%' THEN a.body ELSE '' END AS caption
         FROM daymark.recommendation AS r
         JOIN daymark.article AS a ON a.id = r.article_id
         ${articleJoins(sql)}
@@ -255,6 +260,7 @@ export const store = {
     const byStory = new Map<number, Omit<Coverage, "story_id">[]>();
     for (const { story_id, ...article } of coverage) {
       const items = byStory.get(story_id) ?? [];
+      article.excerpt = cleanExcerpt(article.excerpt, article.title, article.url);
       items.push(article);
       byStory.set(story_id, items);
     }
@@ -264,9 +270,10 @@ export const store = {
         decisions: await editionDecisions(sql, requested),
         stories: stories.map((story) => ({
           ...story,
+          excerpt: cleanExcerpt(story.excerpt, story.title, byStory.get(story.id)?.[0]?.url ?? ""),
           coverage: byStory.get(story.id) ?? [],
         })),
-        recommendations: [...recommendations],
+        recommendations: recommendations.map(({caption, ...article}) => ({ ...article, excerpt: cleanExcerpt(article.excerpt, article.title, article.url, caption) })),
         feature: (feature ?? null) as Feature | null,
       },
       dates,
@@ -276,26 +283,22 @@ export const store = {
 
   async preferences() {
     const sql = database();
-    const [feeds, topics, paywalls, [preference]] = await Promise.all([
-      sql`
-        SELECT id, name, url, topic, enabled, following, last_checked, last_error
-        FROM daymark.feed ORDER BY id
-      `,
-      sql<
-        { topic: string }[]
-      >`SELECT topic FROM daymark.topic_follow ORDER BY topic`,
-      sql<
-        { domain: string }[]
-      >`SELECT domain FROM daymark.paywall ORDER BY domain`,
-      sql`SELECT fewer_deals FROM daymark.reader_preference`,
-    ]);
-    return {
-      feeds,
-      fewer_deals: preference?.fewer_deals === true,
-      topics: TOPICS,
-      following: topics.map(({ topic }) => topic),
-      paywalls: paywalls.map(({ domain }) => domain),
-    };
+    // The request uses one database connection. Read the small settings tables
+    // in one round trip and under the same statement snapshot.
+    const [settings] = await sql<{
+      feeds: Pick<Feed, "id" | "name" | "url" | "topic" | "enabled" | "following" | "last_checked" | "last_error">[]; following: string[]; paywalls: string[]; fewer_deals: boolean;
+    }[]>`
+      SELECT COALESCE((
+        SELECT json_agg(f ORDER BY f.id) FROM (
+          SELECT id, name, url, topic, enabled, following, last_checked, last_error
+          FROM daymark.feed
+        ) f
+      ), '[]'::json) AS feeds,
+      array_to_json(ARRAY(SELECT topic FROM daymark.topic_follow ORDER BY topic)) AS following,
+      array_to_json(ARRAY(SELECT domain FROM daymark.paywall ORDER BY domain)) AS paywalls,
+      COALESCE((SELECT fewer_deals FROM daymark.reader_preference LIMIT 1), false) AS fewer_deals
+    `;
+    return { ...settings, topics: TOPICS };
   },
 
   saved() {
@@ -307,6 +310,26 @@ export const store = {
       WHERE b.article_id IS NOT NULL
       ORDER BY b.saved DESC, a.id DESC
     `;
+  },
+
+  savedStories() {
+    return database()`
+      SELECT 'story' AS kind, s.id, s.day, s.title, s.topic
+      FROM daymark.story_bookmark b JOIN daymark.story s ON s.id = b.story_id
+      ORDER BY b.saved DESC, s.id DESC
+    `;
+  },
+
+  async saveStory(id: number, value: boolean) {
+    const sql = database();
+    if (value) {
+      const [story] = await sql`SELECT id FROM daymark.story WHERE id = ${id}`;
+      if (!story) throw new StorageError(404, "Story not found.");
+      await sql`INSERT INTO daymark.story_bookmark (story_id) VALUES (${id}) ON CONFLICT DO NOTHING`;
+    } else {
+      await sql`DELETE FROM daymark.story_bookmark WHERE story_id = ${id}`;
+    }
+    return { saved: value };
   },
 
   async article(id: number) {
@@ -324,6 +347,7 @@ export const store = {
     const preview = feedPreview(article.body, article.url);
     return {
       ...article,
+      excerpt: cleanExcerpt(article.excerpt, article.title, article.url, article.body),
       preview,
       full_text: article.full_text && !preview,
       shopping_deal: isShoppingDeal(article.title),

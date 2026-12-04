@@ -25,7 +25,7 @@ const guide = `<a href="${guideURL}">Open the illustrated field guide (one page)
 const articles = new Map();
 function article(id, day, key, title, excerpt, sections, options = {}) {
   const [publisher, url] = sources[key];
-  const body = '<p><em>Openband science desk · ' + (options.feature ? 'Field notes' : 'Source note') + '</em></p>' +
+  const body =
     sections.map(line => line.startsWith('## ') ? '<h2>' + line.slice(3) + '</h2>' : '<p>' + line + '</p>').join('') +
     '<p><small>Source · ' + link(key, publisher) + '</small></p>';
   const words = sections.join(' ').replace(/<[^>]*>/g, '').trim().split(/\s+/).length;

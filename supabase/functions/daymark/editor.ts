@@ -1,7 +1,8 @@
 /** Commit a complete, dated Daymark edition atomically. */
-import { publisherKey, timestamp } from "./feeds.ts";
+import { cleanExcerpt, publisherKey, timestamp } from "./feeds.ts";
 import {
   distinctReports,
+  freshReports,
   frontPage,
   personalPage,
   publicationWindow,
@@ -34,8 +35,9 @@ export async function publish(
         await sql`select 1 from daymark.edition where day = ${day}`;
       if (existing) return "existing";
 
-      const articles = await sql<EditorialArticle[]>`
-      select a.id, a.title, a.excerpt, a.publisher, a.domain, a.topic, a.image,
+      const articles = await sql<(EditorialArticle & {url: string; caption: string})[]>`
+      select a.id, a.title, a.excerpt, a.url,
+             case when a.title ilike 'APOD:%' then a.body else '' end as caption, a.publisher, a.domain, a.topic, a.image,
              a.published, a.resolved, max(f.priority) as priority,
              max(f.following) as following,
              min(case when f.following = 1 then f.name end) as follow_name
@@ -50,6 +52,20 @@ export async function publish(
       limit 360
     `;
 
+      const previous = await sql<Pick<EditorialArticle, "id" | "title">[]>`
+        with recent as (select day from daymark.edition where day < ${day} order by day desc limit 7)
+        select c.article_id as id, s.title from recent join daymark.story s using(day)
+        join daymark.story_article c on c.story_id = s.id and c.position = 1
+        union all select r.article_id, a.title from recent join daymark.recommendation r using(day)
+        join daymark.article a on a.id = r.article_id
+        union all select f.article_id, a.title from recent join daymark.edition_feature f using(day)
+        join daymark.article a on a.id = f.article_id
+      `;
+      const fresh = freshReports(articles, previous);
+      for (const article of fresh) {
+        article.excerpt = cleanExcerpt(article.excerpt, article.title, article.url, article.caption);
+      }
+
       const cutoffStamp = timestamp(new Date(cutoff));
       const [followed, feedback, [preference]] = await Promise.all([
         sql<{ topic: string }[]>`select topic from daymark.topic_follow`,
@@ -63,12 +79,12 @@ export async function publish(
 
       const selectedIds = new Set(
         distinctReports(
-          [...articles].sort((a, b) =>
+          [...fresh].sort((a, b) =>
             b.priority - a.priority || b.resolved - a.resolved
           ),
         ).map((article) => article.id),
       );
-      const independent = articles.filter((article) =>
+      const independent = fresh.filter((article) =>
         selectedIds.has(article.id)
       );
       const front = frontPage(independent, cutoff, publisherKey);
@@ -143,7 +159,7 @@ export async function publish(
         ...(background ? [background] : []),
         ...shelf,
       ]).filter((article): article is FeatureCandidate => "body" in article);
-      const feature = featurePick(distinctShelf, topics);
+      const feature = featurePick(freshReports(distinctShelf, previous), topics);
       if (!articles.length && !feature) return "empty";
       if (feature) shown.add(String(feature.article.id));
 

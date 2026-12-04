@@ -625,3 +625,35 @@ a.source-question:hover h3, .source-question a:hover, .thread-row a:hover { colo
 .reader-guide dl { max-width: 65ch; }
 .reader-guide dt { margin-top: 20px; font-weight: 650; }
 .reader-guide dd { margin: 4px 0 0; color: var(--soft); }
+
+.issue-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; font-size: .85rem; }
+.article-feedback { margin-block: 24px; }
+.article-feedback summary { cursor: pointer; }
+.next-story .primary { white-space: normal; text-align: start; }
+@media (max-width: 620px) {
+  #navigation { overflow: visible; }
+  #navigation a { min-height: 44px; }
+  .paper-header h1 { font-size: 2.5rem; }
+  .paper-header .edition-controls { margin: 0; }
+  .paper-lead .cover-art { min-height: 0; height: clamp(78px, 23vw, 132px); }
+  .paper-lead .tuned-copy { padding-top: 10px; }
+  .paper-lead .tuned-copy h2 { font-size: 1.8rem; }
+  .paper-lead .tuned-actions { padding-top: 4px; }
+  .paper-briefs .lineup-actions button { min-width: 44px; min-height: 44px; }
+}
+
+.library-tabs { display: flex; gap: 1.25rem; margin-top: 1.5rem; }
+.library-tabs a { padding: .65rem 0; }
+.library-tabs [aria-current] { border-bottom: 2px solid var(--lime); }
+.briefing-tools, .more-sources { margin-block: .75rem; color: var(--soft); }
+.briefing-tools summary, .more-sources summary { cursor: pointer; padding-block: .6rem; }
+.briefing-tools select { max-width: 100%; }
+.headline-keys { color: var(--muted); font-size: .78rem; }
+@media (pointer: coarse) { .headline-keys { display: none; } }
+.cached-settings { border: 0; margin: 0; padding: 0; min-width: 0; }
+.settings-status { padding-block: 1rem; color: var(--lime); }
+@media (max-width: 620px) {
+  #navigation a svg { display: none; }
+  #navigation a { white-space: nowrap; }
+  .feed-row { flex-wrap: wrap; }
+}

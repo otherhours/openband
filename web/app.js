@@ -77,11 +77,17 @@ function httpURL(value) {
 // always come from the server. Store snapshots because rendering mutates articles.
 const responses = new Map();
 let cacheRevision = 0;
+let lastPreferences;
+function forgetPreferences() {
+  lastPreferences = undefined;
+  try { sessionStorage.removeItem('openband.preferences'); } catch { /* Optional storage. */ }
+}
 const changes = !pilot && typeof BroadcastChannel !== 'undefined'
   ? new BroadcastChannel('openband.reader-changes') : null;
 
 function invalidate(path) {
   cacheRevision++;
+  if (/^(auth\/|feeds(?:\/|$)|topics$|paywalls$|preferences\/)/.test(path)) forgetPreferences();
   const progress = path.match(/^articles\/(\d+)\/progress$/);
   for (const key of responses.keys()) {
     if (progress && key !== 'following' && key !== 'articles/' + progress[1]) continue;
@@ -113,7 +119,7 @@ function keep(path, result, ttl) {
 function lifetime(path) {
   if (path === 'edition') return 60_000;
   if (path.startsWith('edition?') || /^articles\/\d+(\/reader)?$/.test(path)) return 15 * 60_000;
-  if (['preferences', 'following', 'saved'].includes(path) || path.startsWith('threads/')) return 60_000;
+  if (['preferences', 'following', 'saved', 'saved?stories=1'].includes(path) || path.startsWith('threads/')) return 60_000;
   if (path === 'refresh') return 30_000;
   return 0;
 }
@@ -199,13 +205,20 @@ function external(label, url, className = '') {
 function navBar(params) {
   const active = params.page || (params.view === 'for-you' ? 'personal' : 'edition');
   const routes = [
-    ['edition', 'Today', 'dial', { date: params.date }], ['following', 'Following', 'wave', { page: 'following' }],
-    ['personal', 'For you', 'spark', { date: params.date, view: 'for-you' }], ['saved', 'Saved', 'bookmark', { page: 'saved' }], ['sources', 'Sources', 'sliders', { page: 'sources' }],
+    ['edition', 'Today', 'dial', {}], ['personal', 'For you', 'spark', { view: 'for-you', date: params.date }],
+    ['library', 'Library', 'bookmark', { page: 'saved' }], ['sources', 'Sources', 'sliders', { page: 'sources' }],
   ];
+  const section = ['saved', 'following'].includes(active) ? 'library' : active;
   navigation.innerHTML = routes.map(([key, label, icon, route]) =>
-    `<a href="${locationFor(route)}" data-nav ${active === key ? 'aria-current="page"' : ''}>${glyph(icon)}${label}</a>`).join('');
-  document.querySelector('#header-utility').innerHTML = `<span class="station-id"><span class="equalizer" aria-hidden="true"></span>Otherhours</span>
-    ${pilot && !offline ? '<a href="/" class="quiet-button">Exit sample</a>' : session.enabled ? `<button type="button" class="sign-out" data-action="sign-out" aria-label="Sign out" title="Sign out">${glyph('signOut')}</button>` : ''}`;
+    `<a href="${escape(locationFor(route))}" data-nav ${section === key ? 'aria-current="page"' : ''}>${glyph(icon)}${label}</a>`).join('');
+  document.querySelector('#header-utility').innerHTML = pilot && !offline ? '<a href="/" class="quiet-button">Exit sample</a>' : session.enabled
+    ? '<details class="options-menu"><summary>Account</summary><div class="menu-panel"><button class="quiet-button" data-action="sign-out">Sign out</button></div></details>' : '';
+}
+
+function libraryTabs(page) {
+  return `<nav class="library-tabs" aria-label="Library sections">${['saved', 'following'].map(key =>
+    `<a data-nav href="${escape(locationFor({page:key}))}" ${page === key ? 'aria-current="page"' : ''}>${key === 'saved' ? 'Saved' : 'Followed stories'}</a>`).join('')}</nav>`;
+
 }
 
 async function loadSession() {
@@ -227,6 +240,12 @@ async function loadSession() {
       return;
     }
   }
+  if (!pilot && (!session.enabled || session.authenticated)) {
+    try {
+      const settings = JSON.parse(sessionStorage.getItem('openband.preferences'));
+      if (settings && ['feeds', 'topics', 'following', 'paywalls'].every(key => Array.isArray(settings[key]))) lastPreferences = settings;
+    } catch { /* Optional storage. */ }
+  } else if (!pilot) forgetPreferences();
   await render();
 }
 
@@ -375,13 +394,13 @@ function editionItems(edition, personal) {
     const lead = story.coverage[0];
     const dossier = locationFor({ date: edition.day, story: story.id });
     const multi = story.coverage.length > 1;
-    const question = story.coverage.slice(1).find(article => article.question);
+
     const articleHref = lead ? articlePath(lead, { date: edition.day, story: story.id, view: 'front-page' }) : dossier;
     return {
       id: story.id, title: story.title, topic: story.topic, excerpt: story.excerpt, credit: story.credit,
-      image: story.image || lead?.image, lead, multi, question, coverageHref: multi ? dossier : '',
-      sourceCount: new Set(story.coverage.map((item) => item.publisher)).size,
-      href: multi ? dossier : articleHref,
+      image: story.image || lead?.image, lead, multi, saved: story.saved, coverageHref: multi ? dossier : '',
+      sourceCount: story.coverage.length,
+      href: articleHref,
     };
   });
 }
@@ -392,86 +411,48 @@ function topicTag(topic) {
 }
 
 function tunedStory() {
-  const { items, selected, personal } = dial;
-  const item = items[selected];
+  const { items, personal } = dial;
+  const item = items[0];
   const art = Object.hasOwn(printForTopic, item.topic) ? printForTopic[item.topic] : 'receiver';
   const publisher = item.credit || item.lead?.publisher;
   const decision = decisions[dial.key]?.[item.id];
-  const openLabel = item.multi ? 'Explore the story' : 'Read the article';
+
   return `<div class="cover-art cover-${art}" aria-hidden="true"></div>
     <div class="tuned-copy">
-      <div class="tuned-meta"><span class="on-air">${glyph('wave')} ${personal ? 'Personal pick' : selected === 0 ? 'The lead' : 'From the briefing'}</span>${topicTag(item.topic)}</div>
+      <div class="tuned-meta"><span class="on-air">${glyph('wave')} ${personal ? 'Personal pick' : 'The lead'}</span>${topicTag(item.topic)}</div>
       <h2>${link(escape(item.title), item.href, '', true, 'tuned-title')}</h2>
       ${item.excerpt && item.excerpt !== item.title ? `<p class="tuned-excerpt">${escape(item.excerpt)}</p>` : ''}
-      ${item.question ? link(escape(item.question.question) + ' ' + glyph('next'), articlePath(item.question, { date: dial.day, story: item.id, view: 'front-page' }), 'lead-question', true, 'lead-question') : ''}
-      <div class="tuned-source">${escape(publisher)}${item.multi ? ` · ${plural(item.sourceCount, 'source')}` : ''}${decision ? ` · ${escape(decision)}` : ''}</div>
-      <div class="tuned-actions">${link(openLabel + ' ' + glyph('next'), item.href, 'primary', true, 'open-tuned')}
-      ${item.lead ? bookmark(item.lead) : ''}
-      <button type="button" class="quiet-button" data-action="decide" data-value="${decision ? '' : 'Passed'}">${decision ? 'Undo' : 'Pass'}</button></div>
+      ${item.reason ? `<p class="reason">${escape(item.reason)}</p>` : ''}
+      <div class="tuned-source">${escape(publisher)}${item.multi ? ` · ${plural(item.sourceCount, 'reference')}` : ''}${decision ? ` · ${escape(decision)}` : ''}</div>
+      <div class="tuned-actions">${item.coverageHref ? link('Story background', item.coverageHref, 'subtle-link', true) : ''}
+      ${storyBookmark(item)}
+      <button type="button" class="quiet-button" data-action="decide" data-value="${decision ? '' : 'Passed'}">${decision ? 'Undo' : 'Skip'}</button></div>
     </div>`;
 
 }
 
-function tuner() {
-  const { items, selected } = dial;
-  if (items.length < 2) return '';
-  return `<div class="tuner">
-    <div class="tuner-name">${glyph('dial')}<span>Story tuner</span></div>
-    <div class="tuning-track"><div class="tick-labels" aria-hidden="true">${items.map((_, i) =>
-      `<span${i === selected ? ' class="current"' : ''}>${channelNumber(i)}</span>`).join('')}</div>
-      <div class="tick-marks"></div>
-      <input id="tuning" type="range" min="0" max="${items.length - 1}" step="1" value="${selected}" aria-label="Tune to a story" aria-valuetext="${escape(items[selected].title)}">
-    </div>
-    <div class="tuner-buttons"><button type="button" data-action="tune-prev" aria-label="Previous signal" title="Previous signal">${glyph('previous')}</button><button type="button" data-action="tune-next" aria-label="Next signal" title="Next signal">${glyph('next')}</button></div>
-  </div>`;
+function storyBookmark(item) {
+  if (!item.multi) return item.lead ? bookmark(item.lead) : '';
+  const label = item.saved ? 'Remove saved story' : 'Save story';
+  return `<button class="icon-button" data-action="save-story" data-id="${item.id}" aria-pressed="${Boolean(item.saved)}" aria-label="${label}" title="${label}">${glyph('bookmark')}</button>`;
 }
 
 function lineupRow(item, index) {
   const opened = dial.opened.has(String(item.id));
   const decision = decisions[dial.key]?.[item.id];
-  return `<article class="lineup-row${index === dial.selected ? ' tuned' : ''}" data-lineup="${index}">
-    <button class="lineup-number" data-action="tune-row" data-position="${index}" aria-label="Tune to ${escape(item.title)}" aria-pressed="${index === dial.selected}"><span>${channelNumber(index)}</span>${glyph('wave')}</button>
+  return `<article class="lineup-row" data-lineup="${index}">
+    <span class="lineup-number" aria-hidden="true">${channelNumber(index)}</span>
     <div class="lineup-story"><div class="lineup-meta">${topicTag(item.topic)}<span class="meta-sep">/</span><span>${escape(item.lead?.publisher || item.credit)}</span>${decision || opened ? `<span class="opened">${escape(decision || 'Opened')}</span>` : ''}</div>
       <h3>${link(escape(item.title), item.href, '', true, `lineup-${item.id}`)}</h3>
       ${!dial.personal && item.excerpt && item.excerpt !== item.title ? `<p class="brief-excerpt">${escape(item.excerpt)}</p>` : ''}
       ${item.reason ? `<p class="reason">${escape(item.reason)}</p>` : ''}
     </div>
-    <div class="lineup-actions">${item.coverageHref ? link(glyph('layers') + ' ' + plural(item.sourceCount, 'source'), item.coverageHref, 'source-count', true) : ''}
-      ${item.lead ? bookmark(item.lead) : ''}
-      <button class="quiet-button" data-action="decide" data-value="${decision ? '' : 'Passed'}">${decision ? 'Undo' : 'Pass'}</button>
+    <div class="lineup-actions">${item.coverageHref ? link(glyph('layers') + ' ' + plural(item.sourceCount, 'reference'), item.coverageHref, 'source-count', true) : ''}
+      ${storyBookmark(item)}
+      <button class="quiet-button" data-action="decide" data-value="${decision ? '' : 'Passed'}">${decision ? 'Undo' : 'Skip'}</button>
       ${dial.personal ? `<details class="options-menu"><summary aria-label="Recommendation feedback">•••</summary><div class="menu-panel" data-controls>${feedbackButtons(item.lead)}</div></details>` : ''}
     </div>
   </article>`;
-}
-
-function tune(position) {
-  if (!dial?.items.length) return;
-  const { items } = dial;
-  dial.selected = (position + items.length) % items.length;
-  history.replaceState({ ...history.state, tunedId: items[dial.selected].id }, '');
-  const receiver = document.querySelector('#tuned-story');
-  if (receiver) receiver.innerHTML = tunedStory();
-  document.querySelectorAll('[data-lineup]').forEach(row => {
-    const selected = Number(row.dataset.lineup) === dial.selected;
-    row.classList.toggle('tuned', selected);
-    row.querySelector('.lineup-number')?.setAttribute('aria-pressed', String(selected));
-  });
-  const range = document.querySelector('#tuning');
-  if (range) {
-    range.value = dial.selected;
-    range.setAttribute('aria-valuetext', items[dial.selected].title);
-    document.querySelectorAll('.tick-labels span').forEach((label, i) => label.classList.toggle('current', i === dial.selected));
-  }
-}
-
-function seekStory() {
-  if (!dial || dial.items.length < 2) return;
-  const indices = dial.items.map((_, index) => index);
-  const unread = indices.filter(index => !decisions[dial.key]?.[dial.items[index].id]);
-  if (!unread.length) return;
-  const pool = unread;
-  const choices = pool.length > 1 ? pool.filter(index => index !== dial.selected) : pool;
-  tune(choices[Math.floor(Math.random() * choices.length)]);
 }
 
 function dateBar(data, day) {
@@ -491,7 +472,7 @@ function featureSection(feature, day) {
   const art = Object.hasOwn(printForTopic, feature.topic) ? printForTopic[feature.topic] : 'stage';
   return `<section class="paper-feature" aria-labelledby="feature-title">
     <div class="feature-art cover-art cover-${art}" aria-hidden="true"></div>
-    <div class="feature-copy"><div class="eyebrow">The long read</div>
+    <div class="feature-copy"><div class="eyebrow">Optional long read</div>
       <h2 id="feature-title">${link(escape(feature.title), href, '', true)}</h2>
       ${feature.reason ? `<p>${escape(feature.reason)}</p>` : ''}
       <div class="feature-meta">${escape([feature.author || feature.byline, feature.publisher, feature.minutes && `${feature.minutes} min read`].filter(Boolean).join(' · '))}</div>
@@ -529,10 +510,12 @@ function editionPage(data, params) {
   for (const item of items) if (item.lead) remember(item.lead);
   const key = editionKey(day, personal);
   const opened = new Set(Array.isArray(readingLog[key]) ? readingLog[key] : []);
-  dial = { key, day, personal, opened, items, selected: Math.max(0, items.findIndex((item) => item.id === history.state?.tunedId)) };
+  dial = { key, day, personal, opened, items, selected: 0 };
   const handled = items.filter(item => decisions[key]?.[item.id]).length;
   const header = `<header class="issue-header paper-header"><div><div class="kicker"><span class="signal-bars" aria-hidden="true"></span>${pilot ? 'Sample edition' : personal ? 'Personal edition' : 'Morning edition'}</div><h1>${title}</h1></div>
-    ${dateBar(data, day)}</header><div class="edition-progress" id="edition-progress" role="status" hidden></div>`;
+    <div class="issue-tools">${dateBar(data, day)}<span>${items.length && handled === items.length ? 'You’re caught up · ' : ''}${plural(items.length, 'story', 'stories')}${!personal && edition?.feature ? ' · optional long read' : ''}</span>
+    ${items.length ? `<span>${items.length - handled} remaining</span>` : ''}
+    ${handled && handled < items.length ? link('Continue briefing', items.find(item => !decisions[key]?.[item.id]).href, 'action-button', true) : ''}</div></header><div class="edition-progress" id="edition-progress" role="status" hidden></div>`;
   if (!edition) return header + empty('Off the air', day === data.today ? 'Refresh your feeds to publish today’s edition.' : 'Choose another date to browse a published edition.',
     day === data.today ? '<button type="button" class="primary" data-action="refresh">Refresh feeds</button>' : '');
   const after = personal ? '' : `<div class="paper-after">${featureSection(edition.feature, day)}</div>`;
@@ -542,15 +525,17 @@ function editionPage(data, params) {
   const finished = handled === items.length;
   const briefs = items.slice(1);
   return header + `<div class="paper-grid${briefs.length ? '' : ' single-lead'}">
-    <section class="paper-lead receiver" aria-label="Featured story"><div id="tuned-story" class="tuned-story" aria-live="polite" aria-atomic="true">${tunedStory()}</div>${tuner()}</section>
-    ${briefs.length ? `<section class="paper-briefs lineup" aria-label="Other stories"><header class="lineup-heading"><h2>${personal ? 'More picks' : 'The briefing'}</h2><span class="lineup-total">${plural(briefs.length, 'story', 'stories')}</span></header>
+    <section class="paper-lead receiver" aria-label="Featured story"><div id="tuned-story" class="tuned-story" >${tunedStory()}</div></section>
+    ${briefs.length ? `<section class="paper-briefs lineup" aria-label="Other stories"><header class="lineup-heading"><h2>${personal ? 'More picks' : 'The briefing'}</h2><small class="headline-keys">← → to browse · Enter to read</small></header>
+      <details class="briefing-tools"><summary>Browse headlines</summary><label>Jump to a story <select id="reader-jump"><option value="">Choose a headline</option>${items.map(item => `<option value="${escape(item.href)}">${escape(item.title)}</option>`).join('')}</select></label></details>
       ${briefs.map((item, i) => lineupRow(item, i + 1)).join('')}</section>` : ''}</div>
-    <section class="paper-end" aria-label="Edition progress"><div><strong>${finished ? 'You’re caught up.' : personal ? 'End of your picks' : 'End of the briefing'}</strong><span>${handled} of ${items.length} finished</span></div>
-    ${!finished && items.length > 1 ? `<button type="button" class="action-button" data-action="seek">${glyph('shuffle')} Seek unread</button>` : ''}
+    <section class="paper-end" aria-label="Edition progress"><div><strong>${finished ? 'You’re caught up for ' + formatDate(day, { weekday: 'long' }) + '.' : personal ? 'End of your picks' : 'End of the briefing'}</strong><span>${handled} of ${items.length} covered</span></div>
+    ${!finished ? link('Continue briefing ' + glyph('next'), items.find(item => !decisions[key]?.[item.id]).href, 'action-button', true) : ''}
     ${personal ? link('Edit your interests', locationFor({ page: 'sources' }), 'subtle-link') : ''}</section>${after}`;
 }
 
 function followingPage(data) {
+  for (const item of data.resume) remember(item);
   return `<div class="management-page following-page"><header class="management-header">
     <div class="kicker">${glyph('wave')} Your reading</div><h1>Following<em>.</em></h1></header>
     <section class="updates-panel"><h2>Stories you follow</h2>${data.threads.length ? data.threads.map(threadRow).join('') : empty('Follow a developing story', 'Choose “Follow story” on a story page to keep up with new developments.', link('Browse the edition', locationFor({}), 'action-button'))}</section>
@@ -618,13 +603,11 @@ function readerBlock(article) {
   const content = readerContent(article);
   return `<div class="reader-block" data-reader="${article.id}">
     <div class="reader-view">
-      <p class="reader-state${article.full_text && !article.reader_label ? ' sr-only' : ''}" data-reader-status role="status">${escape(content.label)}</p>
+      <p class="reader-state${article.full_text && (!article.reader_label || pilot) ? ' sr-only' : ''}" data-reader-status role="status">${escape(content.label)}</p>
       <div data-reader-content${article.full_text || article.preview ? '' : ' aria-busy="true"'}>${content.body}</div>
     </div>
     ${article.preview && article.resolved ? `<button class="action-button" data-action="continue-reader" data-id="${article.id}">Continue reading in Openband</button>` : ''}
     <div data-reading-options>${readerActions(article)}</div>
-    <div class="reader-feedback" data-controls><span>More stories like this?</span>${feedbackButtons(article)}
-      ${article.shopping_deal ? '<button class="quiet-button" data-action="fewer-deals">Fewer deals</button>' : ''}</div>
   </div>`;
 }
 
@@ -671,15 +654,24 @@ function readerLayout(content, edition, params) {
   </nav>${content}</div>`;
 }
 
+function coverageTitle(article) {
+  const generic = /^(what does .+ report|what happened|what is the background)\?$/i;
+  return article.question && !generic.test(article.question) ? article.question : article.title;
+}
+
+function editionBack(day) {
+  return day ? 'Back to ' + formatDate(day, {month:'short', day:'numeric'}) + ' edition' : 'Back to today';
+}
+
 function dossierSource(article, story, day, index) {
   const href = articlePath(article, { date: day, story: story.id });
-  const question = article.question || article.title;
+  const question = coverageTitle(article);
   const meta = [article.author || article.byline, article.publisher].filter(Boolean);
   if (/^\d{4}-\d\d-\d\d/.test(article.published || '')) meta.push(shortDate(article.published.slice(0, 10)));
   return `<a class="source-question" href="${escape(href)}" data-nav data-detail id="coverage-${story.id}-${article.id}">
     <span class="eyebrow">${escape((article.is_background ? 'Earlier · ' : '') + (article.role || (index === 0 ? 'Lead reporting' : 'Coverage')))}</span>
     <h3>${escape(question)} ${glyph('next')}</h3>
-    ${article.contribution && article.contribution !== question ? `<p>${escape(article.contribution)}</p>` : ''}
+    ${article.contribution && article.contribution !== story.excerpt && article.contribution !== question ? `<p>${escape(article.contribution)}</p>` : ''}
     ${question !== article.title ? `<span class="source-title">${escape(article.title)}</span>` : ''}
     <span class="publisher-name">${escape(meta.join(' · '))}</span></a>`;
 }
@@ -699,9 +691,10 @@ function storyPage(story, edition, thread) {
   const route = locationFor({ date: edition.day });
   const first = story.coverage[0];
   const history = thread?.developments || [];
+  const additional = story.coverage.slice(1).map((article, i) => dossierSource(article, story, edition.day, i + 1));
   const value = decisions[editionKey(edition.day, false)]?.[story.id];
   return `<article class="reading-page dossier">
-    ${backLink(route, 'Back to the edition')}
+    ${backLink(route, editionBack(edition.day))}
     <header class="reading-header dossier-header">
       <div class="eyebrow">${escape(story.topic)}<span class="middle-dot">·</span>${shortDate(edition.day)}</div>
       <h1>${escape(story.title)}</h1>${storyIntro(story)}
@@ -709,13 +702,14 @@ function storyPage(story, edition, thread) {
       ${thread ? `<button type="button" class="action-button" data-action="follow-thread" data-thread="${thread.id}" data-story="${story.id}" aria-pressed="${Boolean(thread.following)}">${glyph('wave')} <span>${thread.following ? 'Following story' : 'Follow story'}</span></button>` : ''}
       </div></header>
     <div class="dossier-grid"><section class="dossier-sources"><h2>Inside the story</h2>
-      ${story.coverage.map((article, i) => dossierSource(article, story, edition.day, i)).join('')}
+      ${additional.slice(0, 2).join('')}
+      ${additional.length > 2 ? `<details class="more-sources"><summary>Show ${plural(additional.length - 2, 'more source')}</summary>${additional.slice(2).join('')}</details>` : ''}
       ${(story.evidence || []).map(evidenceLink).join('')}</section>
-      ${history.length ? `<aside class="story-history"><h2>Story so far</h2><ol>${history.map(dev => `<li><time datetime="${escape(dev.day)}">${escape(shortDate(dev.day))}</time>
+      ${history.length > 1 ? `<aside class="story-history"><h2>Story so far</h2><ol>${history.map(dev => `<li><time datetime="${escape(dev.day)}">${escape(shortDate(dev.day))}</time>
         ${dev.story_id === story.id ? `<strong>${escape(dev.title)}</strong>` : link(escape(dev.title), locationFor({ date: dev.day, story: dev.story_id }), '', true)}
         ${dev.publisher ? `<small>${escape(dev.publisher)}</small>` : ''}</li>`).join('')}</ol></aside>` : ''}</div>
     <div class="edition-decisions"><button class="action-button" data-action="decide" data-value="${value ? '' : 'Read'}">${value ? 'Undo ' + escape(value.toLowerCase()) : 'Mark read'}</button>
-      ${value ? '' : '<button class="quiet-button" data-action="decide" data-value="Passed">Pass</button>'}</div>
+      ${value ? '' : '<button class="quiet-button" data-action="decide" data-value="Passed">Skip</button>'}</div>
   </article>`;
 }
 
@@ -775,9 +769,11 @@ function articlePage(article, params, edition) {
   const recommendations = edition?.recommendations ?? [];
   const position = personal ? recommendations.findIndex(item => item.id === article.id) : index;
   const total = personal ? recommendations.length : (edition?.stories.length ?? 0);
-  const nextStory = index >= 0 ? edition.stories[index + 1] : null;
-  const next = position < 0 ? null : personal ? recommendations[position + 1] : nextStory?.coverage[0];
-  const nextHref = next && (personal ? articlePath(next, { date: edition.day, view: 'for-you' }) : editionItems(edition, false)[index + 1].href);
+  const list = position >= 0 ? editionItems(edition, personal) : [];
+  const log = edition?.decisions?.[editionKey(edition.day, personal)] || {};
+  const remaining = [...list.slice(position + 1), ...list.slice(0, position)];
+  const next = remaining.find(item => !log[item.id]);
+  const nextHref = next?.href || locationFor({ date: params.date, view: personal ? 'for-you' : '' });
   const series = astronomyPicture(article);
   const published = new Date(article.published);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(article.published) ? shortDate(article.published)
@@ -787,41 +783,42 @@ function articlePage(article, params, edition) {
   const target = coverage ? locationFor({ date: params.date, story: params.story })
     : ['following', 'saved'].includes(params.page) ? locationFor({ page: params.page })
     : locationFor({ date: params.date, view: params.view === 'for-you' ? params.view : '' });
-  const back = coverage ? 'Back to the story' : params.page === 'following' ? 'Back to Following' : params.page === 'saved' ? 'Back to saved' : 'Back to edition';
+  const back = coverage ? 'Back to the story' : params.page === 'following' ? 'Back to Following' : params.page === 'saved' ? 'Back to saved' : editionBack(params.date);
   return `<div class="reading-page" data-size="${readingSize}"${series ? ' data-astronomy' : ''}>
-    <div class="reader-location">${backLink(target, personal ? 'Back to For You' : back)}
+    <div class="reader-location">${backLink(target, personal ? ('Back to For You' + (params.date ? ' · ' + shortDate(params.date) : '')) : back)}
       ${position >= 0 ? `<span>${personal ? 'For you' : 'Daily dial'} · ${position + 1} of ${total}</span>` : ''}</div>
     <header class="reading-header">
       <div class="eyebrow">${series ? 'Astronomy Picture of the Day' : escape(article.topic)}</div>
       <h1>${escape(series ? article.title.replace(/^APOD:\s*(?:\d{4} [A-Za-z]+ \d{1,2} [–—-]\s*)?/i, '') : article.title)}</h1>
       <div class="reader-byline">
         ${article.author || article.byline ? `<span>${escape(article.author || article.byline)}</span>` : ''}
-        ${external(escape(article.publisher), article.url, 'publisher-link') || escape(article.publisher)}
+        ${pilot && article.byline === 'Openband science desk' ? ' · Based on ' : ''}${external(escape(article.publisher), article.url, 'publisher-link') || escape(article.publisher)}
         ${date ? `<time datetime="${escape(article.published)}">${escape(date)}</time>` : ''}${bookmark(article)}${typeControl()}
       </div>
     </header>
-    ${story && params.view === 'front-page' && story.thread_id ? link('Story history and following ' + glyph('layers'), locationFor({ date: params.date, story: story.id }), 'subtle-link', true) : ''}
+    ${story && params.view === 'front-page' && (story.thread_id || story.coverage.length > 1) ? link('Story background and references ' + glyph('layers'), locationFor({ date: params.date, story: story.id }), 'subtle-link', true) : ''}
     ${readerBlock(article)}
-    ${position >= 0 ? '<div class="edition-decisions"><button class="action-button" data-action="decide" data-value="Read">Mark read</button><button class="quiet-button" data-action="decide" data-value="Passed">Pass</button></div>' : ''}
+    ${position >= 0 ? `<nav class="next-story" aria-label="Continue the edition"><button class="primary" data-action="decide" data-value="Read" data-next="${escape(nextHref)}">${next ? 'Finish and continue · ' + escape(next.title) : 'Finish edition'}</button>
+      <button class="quiet-button" data-action="decide" data-value="Passed" data-next="${escape(nextHref)}">Skip</button></nav>` : ''}
     ${story?.coverage.length > 1 ? `<aside class="related-coverage" aria-label="Compare sources">
       <h2>Keep exploring this story</h2>
       <ul>${story.coverage.filter((candidate) => candidate.id !== article.id).map((candidate) => `<li>
         <span class="eyebrow">${escape(candidate.publisher)}</span>
-        ${link(escape(candidate.question || candidate.title), articlePath(candidate, { date: params.date, story: params.story }), '', true, `related-${candidate.id}`)}
+        ${link(escape(coverageTitle(candidate)), articlePath(candidate, { date: params.date, story: params.story }), '', true, `related-${candidate.id}`)}
       </li>`).join('')}</ul>
     </aside>` : ''}
-    ${next ? `<nav class="next-story" aria-label="Next story"><span class="eyebrow">${personal ? 'Next in For You' : 'Next in this edition'}</span>
-      ${link(escape(personal ? next.title : nextStory.title) + ' ' + glyph('next'), nextHref, '', true, 'next-story')}
-    </nav>` : position >= 0 && position + 1 === total ? `<nav class="next-story"><span class="eyebrow">End of ${personal ? 'For You' : 'the daily dial'}</span>${backLink(target, back)}</nav>` : ''}
+    <details class="article-feedback"><summary>Reading preferences</summary><div class="reader-feedback" data-controls>${feedbackButtons(article)}
+      ${article.shopping_deal ? '<button class="quiet-button" data-action="fewer-deals">Fewer deals</button>' : ''}</div></details>
   </div>`;
 }
 
 function savedPage(items) {
-  return `<div class="management-page"><header class="management-header"><div class="kicker">${glyph('bookmark')} Saved articles</div><h1>Your <em>collection.</em></h1><p>${plural(items.length, 'saved story', 'saved stories')}</p></header>
+  return `<div class="management-page"><header class="management-header"><div class="kicker">${glyph('bookmark')} Saved</div><h1>Your <em>collection.</em></h1><p>${plural(items.length, 'saved item')}</p></header>
     ${items.length ? `<div class="saved-list">${items.map((article) => {
+      if (article.kind === 'story') return `<article class="saved-row"><div class="lineup-story">${topicTag(article.topic)}<h2>${link(escape(article.title), locationFor({ date: article.day, story: article.id }), '', true)}</h2></div>${storyBookmark({ ...article, multi: true, saved: true })}</article>`;
       remember(article);
       return `<article class="saved-row"><div><div class="lineup-meta">${topicTag(article.topic)}<span>/</span>${escape(article.publisher)}</div><h2>${link(escape(article.title), articlePath(article, { page: 'saved' }), '', true, `saved-${article.id}`)}</h2></div>${bookmark(article)}</article>`;
-    }).join('')}</div>` : empty('Keep a good find', 'Use the bookmark on any story to add it to your collection.', link('Browse the edition', locationFor({}), 'primary'))}</div>`;
+    }).join('')}</div>` : empty('Keep a good find', 'Bookmark a story or an individual article to find it here.', link('Browse the edition', locationFor({}), 'primary'))}</div>`;
 }
 
 function sourcesPage(settings) {
@@ -843,8 +840,8 @@ function sourcesPage(settings) {
       <div class="feeds-list">${feeds.map((feed) => `<div class="feed-row">
         <div class="feed-name"><strong>${escape(feed.name)}</strong><span>${escape(feed.topic)}<span class="middle-dot">·</span>${escape(httpURL(feed.url)?.hostname ?? 'Invalid feed URL')}</span>
         ${feed.last_error ? `<small class="feed-error">${escape(feed.last_error)}</small>` : ''}</div>
-        <label class="switch-label"><input type="checkbox" data-feed="${feed.id}" data-field="following" aria-label="Follow ${escape(feed.name)}"${feed.following ? ' checked' : ''}> Follow</label>
-        <label class="switch-label"><input type="checkbox" data-feed="${feed.id}" data-field="enabled" aria-label="Enable ${escape(feed.name)}"${feed.enabled ? ' checked' : ''}> Enabled</label>
+        <label class="switch-label"><input type="checkbox" data-feed="${feed.id}" data-field="following" aria-label="Prefer ${escape(feed.name)} in For You"${feed.following ? ' checked' : ''}> Prefer in For You</label>
+        <label class="switch-label"><input type="checkbox" data-feed="${feed.id}" data-field="enabled" aria-label="Use ${escape(feed.name)} in editions"${feed.enabled ? ' checked' : ''}> Use in editions</label>
       </div>`).join('')}</div>
     </section>
     <section class="preferences-section" aria-labelledby="archive-publishers">
@@ -857,6 +854,17 @@ function sourcesPage(settings) {
       <ul class="domain-list">${paywalls.map((domain) => `<li>${escape(domain)}<button type="button" data-action="remove-domain" data-domain="${escape(domain)}" aria-label="Remove ${escape(domain)}">×</button></li>`).join('')}</ul>
     </section>
   </div>`;
+}
+
+function pendingArticle(article, params, status) {
+  const story = params.story && params.view !== 'front-page';
+  const back = story ? { date: params.date, story: params.story } : { page: params.page, date: params.date, view: params.view === 'for-you' ? params.view : '' };
+  const label = story ? 'Back to the story' : params.page ? 'Back to Library' : params.view === 'for-you' ? 'Back to For You' : editionBack(params.date);
+  return `<article class="reading-page">${backLink(locationFor(back), label)}<header class="reading-header"><p class="eyebrow">${escape(article.publisher)}</p><h1>${escape(article.title)}</h1></header>${readerExcerpt(article)}${status}</article>`;
+}
+
+function cachedSources(message, retry) {
+  return `<div class="settings-status" role="status">${message} ${retry ? '<button class="action-button" data-action="retry-page">Retry settings</button>' : ''}</div><fieldset class="cached-settings" disabled><legend class="sr-only">Last loaded settings</legend>${sourcesPage(lastPreferences)}</fieldset>`;
 }
 
 function pageStatus(title, content) {
@@ -886,10 +894,15 @@ async function render(options = {}) {
   navBar(params);
   const articleId = /^\d+$/.test(params.article) ? params.article : '';
   const route = articleId ? 'article' : params.page || (params.story ? 'story' : 'edition');
-  const pageNames = { following: 'Following', article: 'Article', edition: 'Edition', saved: 'Saved articles', sources: 'Sources & interests', story: 'Story' };
+  const pageNames = { following: 'Followed stories', article: 'Article', edition: 'Edition', saved: 'Saved', sources: 'Sources & interests', story: 'Story' };
   const title = Object.hasOwn(pageNames, route) ? pageNames[route] : pageNames.edition;
-  if (options.focus || options.restore || !main.querySelector('h1')) {
-    main.innerHTML = pageStatus(title, '<p class="quiet page-loading" role="status">Loading…</p>');
+  const knownArticle = articles.get(Number(articleId));
+  const savedSettings = route === 'sources' && lastPreferences;
+  if (options.focus || options.restore || !main.querySelector('h1') || savedSettings) {
+    const loading = route === 'sources'
+      ? '<p class="quiet page-loading" role="status">Loading your feeds and interests…</p>'
+      : '<p class="quiet page-loading" role="status">Loading…</p>';
+    main.innerHTML = knownArticle ? pendingArticle(knownArticle, params, loading) : savedSettings ? cachedSources('Checking for updated settings…', false) : pageStatus(title, loading);
     document.title = `${title} · Openband`;
     if (options.focus) main.focus({ preventScroll: true });
   }
@@ -897,6 +910,12 @@ async function render(options = {}) {
   const controller = new AbortController();
   pageRequest = controller;
   const timeout = setTimeout(() => controller.abort(), 20_000);
+  const slowSettings = route === 'sources' && !savedSettings ? setTimeout(() => {
+    if (token !== renderToken) return;
+    main.innerHTML = pageStatus(title, `<p role="status">Your settings are taking longer to load.</p>
+      <button class="action-button" data-action="retry-page">Retry settings</button>
+      ${link('Back to today', locationFor(), 'subtle-link')}`);
+  }, 3000) : undefined;
   const get = (path) => api(path, undefined, controller.signal);
   const editionPath = `edition${params.date ? `?${new URLSearchParams({ date: params.date })}` : ''}`;
   try {
@@ -910,11 +929,17 @@ async function render(options = {}) {
       html = readerLayout(articlePage(article, params, issue?.edition), issue?.edition, params);
       displayedArticle = article;
     } else if (params.page === 'following') {
-      html = followingPage(await get('following'));
+      html = libraryTabs('following') + followingPage(await get('following'));
     } else if (params.page === 'saved') {
-      html = savedPage(await get('saved'));
+      html = libraryTabs('saved') + savedPage(await get('saved?stories=1'));
     } else if (params.page === 'sources') {
-      html = sourcesPage(await get('preferences'));
+      const settings = await get('preferences');
+      if (token !== renderToken) return;
+      lastPreferences = settings;
+      if (!pilot) {
+        try { sessionStorage.setItem('openband.preferences', JSON.stringify(settings)); } catch { /* Optional storage. */ }
+      }
+      html = sourcesPage(settings);
     } else {
       const imported = await importDecisions();
       const data = await get(editionPath);
@@ -922,7 +947,11 @@ async function render(options = {}) {
       applyEditionDecisions(data.edition, imported);
       const story = params.story && data.edition?.stories.find((item) => item.id === Number(params.story));
       if (story) {
-        const thread = story.thread_id ? await get(`threads/${story.thread_id}?through=${encodeURIComponent(data.edition.day)}`) : null;
+        for (const source of story.coverage) remember(source);
+        const thread = story.thread_id ? await get(`threads/${story.thread_id}?through=${encodeURIComponent(data.edition.day)}`).catch(error => {
+          if (error.status === 401) throw error;
+          return null;
+        }) : null;
         if (token !== renderToken) return;
         html = storyPage(story, data.edition, thread);
         if (thread?.following && thread.seen_story_id !== story.id) {
@@ -934,6 +963,9 @@ async function render(options = {}) {
     }
     if (token !== renderToken) return;
     if (articleId || params.story) recordOpened(params);
+    if (!pilot && route === 'edition') {
+      try { localStorage.setItem('openband.returning', '1'); } catch { /* Optional storage. */ }
+    }
     main.innerHTML = html;
     const updatesContainer = main.querySelector('.paper-after');
     if (updatesContainer && dial) void loadEditionUpdates(updatesContainer, dial.day);
@@ -988,6 +1020,20 @@ async function render(options = {}) {
   } catch (error) {
     if (token !== renderToken) return;
     const message = controller.signal.aborted ? 'The request took too long.' : error.message;
+    if (savedSettings && lastPreferences) {
+      main.innerHTML = cachedSources('Showing last loaded settings. Refresh failed.', true);
+      return;
+    }
+    if (route === 'sources') {
+      main.innerHTML = pageStatus(title, `<p role="alert">Couldn’t load your feeds and interests. ${escape(message)}</p>
+        <button class="action-button" data-action="retry-page">Retry settings</button>
+        ${link('Back to today', locationFor(), 'subtle-link')}`);
+      return;
+    }
+    if (knownArticle) {
+      main.innerHTML = pendingArticle(knownArticle, params, '<p role="alert">Couldn’t load the full article.</p><button class="action-button" data-action="retry-page">Retry article</button>');
+      return;
+    }
     main.innerHTML = pageStatus(title, `<div class="empty">
       <h2>Couldn’t load this page</h2>
       <p role="alert">${escape(message)}</p>
@@ -995,6 +1041,7 @@ async function render(options = {}) {
     </div>`);
   } finally {
     clearTimeout(timeout);
+    clearTimeout(slowSettings);
     if (pageRequest === controller) pageRequest = null;
     controller.abort();
   }
@@ -1152,7 +1199,7 @@ async function updateArticle(article, action, button) {
     if (action === 'save') {
       const { saved } = await api(`articles/${article.id}/save`, { value: !article.saved });
       article.saved = saved;
-      if (item && (saved || decisions[item.key]?.[item.id] === 'Saved')) await decide(item, saved ? 'Saved' : '');
+
       if (item && main.querySelector('.receiver')) { await render(); return; }
       notify(saved ? 'Saved for later.' : 'Removed from saved articles.');
       const params = pageParams();
@@ -1186,7 +1233,10 @@ document.addEventListener('keydown', (event) => {
       !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
       !event.target.closest('input, textarea, select, details[open], dialog, [contenteditable="true"]')) {
     event.preventDefault();
-    tune(dial.selected + (event.key === 'ArrowRight' ? 1 : -1));
+    const links = [...main.querySelectorAll('#tuned-title, .lineup-story h3 a')];
+    const focused = links.indexOf(document.activeElement);
+    const index = focused < 0 && event.key === 'ArrowLeft' ? 0 : focused;
+    links[(index + (event.key === 'ArrowRight' ? 1 : -1) + links.length) % links.length]?.focus();
     return;
   }
   if (event.key !== 'Escape') return;
@@ -1223,7 +1273,7 @@ document.addEventListener('click', async (event) => {
         const saved = history.state?.editionReturn;
         const params = pageParams();
         const tunedId = Number(params.view === 'for-you' ? params.article : params.story);
-        if (saved) return nav(saved.url, false, { scroll: saved.scroll, focus: saved.focus, tunedId: saved.tunedId });
+        if (saved && (!target.has('date') || routeQuery(saved.url).get('date') === target.get('date') || !routeQuery(saved.url).has('date'))) return nav(saved.url, false, { scroll: saved.scroll, focus: saved.focus, tunedId: saved.tunedId });
         return nav(url, false, { scroll: 0, tunedId });
       }
     }
@@ -1240,7 +1290,15 @@ document.addEventListener('click', async (event) => {
       const result = await api(`threads/${Number(button.dataset.thread)}/follow`, { following: value, story_id: Number(button.dataset.story) });
       button.setAttribute('aria-pressed', String(result.following));
       button.querySelector('span').textContent = result.following ? 'Following story' : 'Follow story';
-      notify(result.following ? 'Future developments will appear in Following.' : 'Story removed from Following.');
+      notify(result.following ? 'Future developments will appear in Library → Followed stories.' : 'Story removed from Following.');
+      return;
+    }
+    if (action === 'save-story') {
+      button.disabled = true;
+      const value = button.getAttribute('aria-pressed') !== 'true';
+      await api(`stories/${Number(button.dataset.id)}/save`, { value });
+      await render();
+      notify(value ? 'Story saved.' : 'Story removed.');
       return;
     }
     if (action === 'continue-reader') {
@@ -1257,22 +1315,19 @@ document.addEventListener('click', async (event) => {
     }
     if (action === 'decide') {
       const item = currentItem(button);
-      button.disabled = true;
-      await decide(item, button.dataset.value);
-      const params = pageParams();
-      if (params.article || params.story) return nav(locationFor({ date: params.date, view: params.view === 'for-you' ? 'for-you' : '' }));
-      return render();
-    }
-    if (action === 'seek' || action === 'tune-row') {
-      if (action === 'seek') seekStory();
-      else tune(Number(button.dataset.position));
-      document.querySelector('#open-tuned')?.focus({ preventScroll: true });
-      document.querySelector('.receiver')?.scrollIntoView({ block: 'nearest' });
-      return;
-    }
-    if (action === 'tune-prev' || action === 'tune-next') {
-      if (dial) tune(dial.selected + (action === 'tune-prev' ? -1 : 1));
-      return;
+      const token = renderToken;
+      const controls = button.closest('.next-story, .edition-decisions')?.querySelectorAll('[data-action="decide"]') || [button];
+      for (const control of controls) control.disabled = true;
+      try {
+        await decide(item, button.dataset.value);
+        if (renderToken !== token) return;
+        const params = pageParams();
+        if (button.dataset.next) return nav(button.dataset.next, true);
+        if (params.article || params.story) return nav(locationFor({ date: params.date, view: params.view === 'for-you' ? 'for-you' : '' }));
+        return render();
+      } finally {
+        for (const control of controls) control.disabled = false;
+      }
     }
     if (action === 'reading-size' && Object.hasOwn(readingSizes, button.dataset.size)) {
       readingSize = button.dataset.size;
@@ -1321,12 +1376,8 @@ document.addEventListener('click', async (event) => {
   } catch (error) {
     notify(error.message);
   } finally {
-    if (['topic', 'sign-out', 'retry-session', 'decide', 'follow-thread'].includes(action)) button.disabled = false;
+    if (['topic', 'sign-out', 'retry-session', 'save-story', 'decide', 'follow-thread'].includes(action)) button.disabled = false;
   }
-});
-
-document.addEventListener('input', (event) => {
-  if (event.target.id === 'tuning') tune(Number(event.target.value));
 });
 
 document.addEventListener('change', async (event) => {
@@ -1338,7 +1389,7 @@ document.addEventListener('change', async (event) => {
     finally { input.disabled = false; }
     return;
   }
-  if (input.id === 'reader-jump') return nav(input.value, true);
+  if (input.id === 'reader-jump' && input.value) return nav(input.value, true);
   if (input.id === 'edition-select') return nav(locationFor({ date: input.value, view: pageParams().view }));
   if (input.dataset.feed) {
     const value = input.checked;
