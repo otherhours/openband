@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { editionDecisions, type Progress } from "./continuity.ts";
 import { feedPreview } from "./reader.ts";
 import { isShoppingDeal } from "./editor_rank.ts";
@@ -91,10 +92,25 @@ export class StorageError extends Error {
   }
 }
 
-let connection: Sql | undefined;
+// An Edge worker can serve overlapping requests and suspend between invocations.
+// Keep the client local to the request; Supavisor pools the server connections.
+const requests = new AsyncLocalStorage<{ connection?: Sql }>();
+
+export function withDatabase<T>(run: () => Promise<T>): Promise<T> {
+  const scope: { connection?: Sql } = {};
+  return requests.run(scope, async () => {
+    try {
+      return await run();
+    } finally {
+      await scope.connection?.end({ timeout: 1 });
+    }
+  });
+}
 
 export function database(): Sql {
-  if (connection) return connection;
+  const scope = requests.getStore();
+  if (!scope) throw new Error("Missing database request scope.");
+  if (scope.connection) return scope.connection;
   const connectionUrl = Deno.env.get("DAYMARK_DATABASE_URL");
   if (!connectionUrl) {
     throw new StorageError(503, "Openband is still being set up.");
@@ -105,7 +121,7 @@ export function database(): Sql {
   }
 
   // Transaction-mode Supavisor does not preserve prepared statements.
-  connection = postgres(url.href, {
+  scope.connection = postgres(url.href, {
     prepare: false,
     max: 1,
     idle_timeout: 5,
@@ -119,7 +135,7 @@ export function database(): Sql {
       },
     },
   });
-  return connection;
+  return scope.connection;
 }
 
 function articleFields(sql: Query) {
