@@ -65,7 +65,7 @@
         seen_story_id: follow?.seen || null, developments };
     };
 
-    async function picks(day, excluded) {
+    async function picks(day, excluded, edition = false) {
       const issue = paper.editions[day];
       if (!issue) fail('Edition not found.');
       const rankPicks = globalThis.OpenbandOffline?.rankPicks || (await import('./recommendations.js')).rankPicks;
@@ -92,7 +92,7 @@
       const pool = paper.discovery.filter(id => !omit.has(id) && paper.articles.get(id).published <= day)
         .map(id => detail(id));
       return rankPicks(pool, signals, { topics: current.topics, fewerDeals: current.fewer_deals,
-        now: Date.parse(day + 'T23:59:59Z'), limit: 3 });
+        now: Date.parse(day + 'T23:59:59Z'), limit: edition ? 20 : 3, edition });
     }
 
     if (route === 'recommendations') {
@@ -122,7 +122,7 @@
         const feature = issue.feature && { ...detail(issue.feature.id), reason: issue.feature.reason };
         current.personalEditions ??= {};
         if (url.searchParams.has('personal') && !current.personalEditions[day]) {
-          const ranked = await picks(day, []);
+          const ranked = await picks(day, [], true);
           current.personalEditions[day] = ranked.map(({ id, reason }) => ({ id, reason }));
           if (feature && current.decisions[day + '/for-you']?.[feature.id]) current.personalEditions[day].push({ id: feature.id, reason: feature.reason });
           persist(current);

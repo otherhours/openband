@@ -27,14 +27,15 @@ function add(map, label, weight) {
  * @template T
  * @param {T[]} candidates
  * @param {Array<{id: number|string, title?: string, topic?: string, domain?: string, publisher?: string, rating?: number, rated?: boolean, saved?: boolean, position?: number, updated_at?: string|Date}>} signals
- * @param {{topics?: string[], fewerDeals?: boolean, now?: number, limit?: number}} options
+ * @param {{topics?: string[], fewerDeals?: boolean, now?: number, limit?: number, edition?: boolean}} options
  * @returns {Array<T & {reason: string}>}
  */
 export function rankPicks(
   candidates,
   signals,
-  { topics = [], fewerDeals = false, now = Date.now(), limit = 3 } = {},
+  { topics = [], fewerDeals = false, now = Date.now(), limit = 3, edition = false } = {},
 ) {
+  const familiar = new Set(signals.filter(s => s.rating > 0 || s.saved || s.position >= 0.7).map(domainOf));
   const interests = new Set(topics.map(key));
   const seen = new Set();
   const sources = new Map();
@@ -94,6 +95,7 @@ export function rankPicks(
       domain,
       topic,
       tokens,
+      deal,
       score: score - (fewerDeals && deal ? 6 : 0),
       reason: strongest[0] > 0.15 ? strongest[1] : "Discovery from " + article.publisher,
     });
@@ -101,25 +103,42 @@ export function rankPicks(
 
   // Greedy diversity reranking compares each candidate with the actual slate.
   const picked = [];
+  const events = new Set();
+  const discovered = new Set();
   while (pool.length && picked.length < limit) {
-    let best = 0;
+    let best = -1;
+    let bestTier = -1;
+    const discoverySlot = edition && [4, 9, 15].includes(picked.length);
     let high = -Infinity;
     for (const [i, item] of pool.entries()) {
+      if (edition && item.article.event != null && events.has(item.article.event)) continue;
+      const novel = !item.deal && !item.article.following && !familiar.has(item.domain) && !discovered.has(item.domain);
+      const tier = Number(discoverySlot && novel);
+      if (tier < bestTier) continue;
       let penalty = 0;
       for (const prior of picked) {
         penalty += Number(prior.domain === item.domain) * 1.45 +
           Number(prior.topic === item.topic) * 0.65 + 2.4 * overlap(prior.tokens, item.tokens);
       }
-      const adjusted = item.score - penalty;
+      const depth = edition ? Math.min(1, (item.article.body_chars || 0) / 2000) : 0;
+      const adjusted = item.score + depth - penalty;
       if (
-        adjusted > high || (adjusted === high &&
+        tier > bestTier || adjusted > high || (adjusted === high &&
           String(item.article.id).localeCompare(String(pool[best].article.id), "en", { numeric: true }) < 0)
       ) {
+        bestTier = tier;
         best = i;
         high = adjusted;
       }
     }
-    picked.push(pool.splice(best, 1)[0]);
+    if (best < 0) break;
+    const [pick] = pool.splice(best, 1);
+    if (discoverySlot && bestTier === 1) {
+      discovered.add(pick.domain);
+      pick.reason = "Discovery from " + pick.article.publisher;
+    }
+    events.add(pick.article.event);
+    picked.push(pick);
   }
   return picked.map(({ article, reason }) => ({ ...article, reason }));
 }

@@ -38,7 +38,7 @@ export async function publish(
       const articles = await sql<(EditorialArticle & {url: string; caption: string})[]>`
       select a.id, a.title, a.excerpt, a.url,
              case when a.title ilike 'APOD:%' then a.body else '' end as caption, a.publisher, a.domain, a.topic, a.image,
-             a.published, a.resolved, max(f.priority) as priority,
+             a.published, a.resolved, length(trim(a.body)) as body_chars, max(f.priority) as priority,
              max(f.following) as following,
              min(case when f.following = 1 then f.name end) as follow_name
       from daymark.article a
