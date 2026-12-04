@@ -1,6 +1,4 @@
 const main = document.querySelector('#main');
-const introMarkup = main.innerHTML;
-const atFrontDoor = () => !['page', 'article', 'story', 'date', 'view'].some(key => new URLSearchParams(location.search).has(key));
 const navigation = document.querySelector('#navigation');
 const footerSources = document.querySelector('#footer-sources');
 const toast = document.querySelector('#toast');
@@ -44,7 +42,7 @@ let readerRequest;
 const offline = window.OpenbandOffline;
 const pilot = Boolean(window.OpenbandPilot?.active());
 const storageKey = (name) => pilot ? `openband.pilot.${name}` : name;
-const pilotLink = '<a href="/?demo=1" class="action-button">Explore sample editions</a>';
+const pilotLink = '<a href="/app?demo=1" class="action-button">Explore sample editions</a>';
 
 history.scrollRestoration = 'manual';
 history.replaceState({ ...(history.state || {}), scroll: history.state?.scroll || 0 }, '');
@@ -54,7 +52,7 @@ function locationFor(params = {}) {
   if (pilot) query.set('demo', '1');
   for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
   if (offline) return `#?${query}`;
-  return query.size ? `/?${query}` : '/';
+  return query.size ? `/app?${query}` : '/app';
 }
 
 function routeQuery(href) {
@@ -153,10 +151,6 @@ async function loadSession() {
     }
     session = state;
   } catch (error) {
-    if (!pilot && atFrontDoor()) {
-      main.innerHTML = introMarkup;
-      return;
-    }
     if (error.status === 404) {
       session = { enabled: false, authenticated: false };
     } else {
@@ -335,19 +329,11 @@ function tunedStory() {
   const { items, selected, personal } = dial;
   const item = items[selected];
   const art = Object.hasOwn(printForTopic, item.topic) ? printForTopic[item.topic] : 'receiver';
-  const image = !offline && httpURL(item.image || item.lead?.image);
-  const photo = image && item.lead?.image === image.href ? item.lead : null;
-  const creditURL = photo && httpURL(photo.image_source);
-  const credit = photo?.image_credit && creditURL
-    ? external(escape(photo.image_credit), creditURL.href, 'publisher-link')
-    : escape(photo?.image_credit || '');
-  const caption = photo && [escape(photo.image_caption || ''), credit].filter(Boolean).join(' · ');
   const publisher = item.credit || item.lead?.publisher;
   const decision = decisions[dial.key]?.[item.id];
   const openLabel = item.multi ? 'Explore the story' : 'Read the article';
-  return `<div class="cover-art cover-${art}" aria-hidden="true">${image ? `<img class="lead-image" src="${escape(image.href)}" alt="">` : ''}</div>
+  return `<div class="cover-art cover-${art}" aria-hidden="true"></div>
     <div class="tuned-copy">
-      ${caption ? `<p class="publisher-credit" data-image-caption>${caption}</p>` : ''}
       <div class="tuned-meta"><span class="on-air">${glyph('wave')} ${personal ? 'Personal pick' : selected === 0 ? 'The lead' : 'From the briefing'}</span>${topicTag(item.topic)}</div>
       <h2>${link(escape(item.title), item.href, '', true, 'tuned-title')}</h2>
       ${item.excerpt && item.excerpt !== item.title ? `<p class="tuned-excerpt">${escape(item.excerpt)}</p>` : ''}
@@ -823,14 +809,13 @@ async function render(options = {}) {
   if (signedOut) {
     navigation.innerHTML = '';
     document.querySelector('#header-utility').replaceChildren();
-    const intro = atFrontDoor() && !options.signInMessage;
-    main.innerHTML = intro ? introMarkup : signInPage(options.signInMessage);
-    document.title = intro ? 'Openband · The daily paper' : 'Sign in · Openband';
+    main.innerHTML = signInPage(options.signInMessage);
+    document.title = 'Sign in · Openband';
     if (options.focus) main.focus({ preventScroll: true });
     if (options.focus || options.restore) window.scrollTo(0, 0);
     return;
   }
-  if (pageParams().page === 'sign-in') history.replaceState(history.state, '', '/');
+  if (pageParams().page === 'sign-in') history.replaceState(history.state, '', '/app');
   const params = pageParams();
   navBar(params);
   const articleId = /^\d+$/.test(params.article) ? params.article : '';
@@ -1128,12 +1113,6 @@ async function updateArticle(article, action, button) {
   }
 }
 
-main.addEventListener('error', event => {
-  if (event.target instanceof HTMLImageElement && event.target.classList.contains('lead-image')) {
-    event.target.closest('.tuned-story')?.querySelector('[data-image-caption]')?.remove();
-    event.target.remove();
-  }
-}, true);
 
 document.addEventListener('keydown', (event) => {
   if (dial?.items.length && ['ArrowRight', 'ArrowLeft'].includes(event.key) &&

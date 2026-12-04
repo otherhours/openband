@@ -9,7 +9,7 @@ const binary = name => readFile(new URL(name.replace(/^\//, ''), web));
 const inlineScript = source => '<script>\n' + source.replace(/<\/script/gi, '<\\/script') + '\n</script>';
 
 const [template, paperModule, classicModule, pdf, mark, fontLicense] = await Promise.all([
-  read('index.html'), read('pilot-editions.js'), read('pilot-frankenstein.js'),
+  read('app.html'), read('pilot-editions.js'), read('pilot-frankenstein.js'),
   binary('pilot-dart-field-guide.pdf'), binary('mark.svg'), read('fonts/GEIST-LICENSE.txt'),
 ]);
 
