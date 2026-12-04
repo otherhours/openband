@@ -296,7 +296,7 @@ export async function recordProgress(sql: Query, id: number, p: Progress) {
   return rows.length > 0;
 }
 
-type Decision = {
+export type Decision = {
   day: string;
   section: string;
   item_id: number;
@@ -320,20 +320,26 @@ export function readDecision(
   ) return null;
   return { day: parts[1], section: parts[2], item_id: Number(rawId), value };
 }
-export async function editionDecisions(sql: Query, day: string) {
-  const keys: Record<string, Record<string, string>> = {
-    [`${day}/edition`]: {},
-    [`${day}/for-you`]: {},
+export async function editionResponses(sql: Query, day: string) {
+  const decisions: Record<string, Record<string, string>> = {
+    [`${day}/edition`]: {}, [`${day}/for-you`]: {},
   };
-  for (
-    const row of await sql<
-      Decision[]
-    >`select section,item_id,value from daymark.edition_decision where day=${day} and value<>''`
-  ) {
-    keys[`${day}/${row.section}`][row.item_id] = row.value;
+  const ratings: Record<string, Record<string, number>> = {
+    [`${day}/edition`]: {}, [`${day}/for-you`]: {},
+  };
+  for (const row of await sql<(Decision & {rating: number | null})[]>
+    `select section,item_id,value,rating from daymark.edition_decision where day=${day} and value<>''`) {
+    const key = `${day}/${row.section}`;
+    decisions[key][row.item_id] = row.value;
+    if (row.rating !== null) ratings[key][row.item_id] = row.rating;
   }
-  return keys;
+  return { decisions, ratings };
 }
+
+export async function editionDecisions(sql: Query, day: string) {
+  return (await editionResponses(sql, day)).decisions;
+}
+
 export async function saveDecisions(
   sql: Query,
   values: Decision[],

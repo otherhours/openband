@@ -70,9 +70,9 @@ export async function publish(
       const [followed, feedback, [preference]] = await Promise.all([
         sql<{ topic: string }[]>`select topic from daymark.topic_follow`,
         sql<EditorialFeedback[]>`
-        select f.article_id as id, a.domain, a.topic, f.value, f.rated
+        select f.article_id as id, a.title, a.domain, a.topic, f.value, f.rated
         from daymark.feedback f join daymark.article a on a.id = f.article_id
-        where f.rated <= ${cutoffStamp}
+        where f.rated <= ${cutoffStamp} order by f.rated desc, f.article_id limit 360
       `,
         sql`select fewer_deals from daymark.reader_preference`,
       ]);

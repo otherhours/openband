@@ -87,12 +87,20 @@ const changes = !pilot && typeof BroadcastChannel !== 'undefined'
 
 function invalidate(path) {
   cacheRevision++;
+  if (path.startsWith('auth/')) {
+    pickBatches.clear();
+    try {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith(storageKey('openband.picks.'))) sessionStorage.removeItem(key);
+      }
+    } catch { /* Storage is optional. */ }
+  }
   if (/^(auth\/|feeds(?:\/|$)|topics$|paywalls$|preferences\/)/.test(path)) forgetPreferences();
   const progress = path.match(/^articles\/(\d+)\/progress$/);
   for (const key of responses.keys()) {
     if (progress && key !== 'following' && key !== 'articles/' + progress[1]) continue;
     if (path.startsWith('threads/') && key !== 'following' && !key.startsWith('threads/')) continue;
-    if (path.startsWith('decisions') && !key.startsWith('edition')) continue;
+    if (path === 'decisions/import' && !key.startsWith('edition')) continue;
     if (key.endsWith('/reader') && !path.startsWith('auth/') && path !== 'refresh' &&
         path !== key.replace('/reader', '/archive')) continue;
     responses.delete(key);
@@ -208,7 +216,7 @@ function navBar(params) {
     ['edition', 'Today', 'dial', {}], ['personal', 'For you', 'spark', { view: 'for-you', date: params.date }],
     ['library', 'Library', 'bookmark', { page: 'saved' }], ['sources', 'Sources', 'sliders', { page: 'sources' }],
   ];
-  const section = ['saved', 'following'].includes(active) ? 'library' : active;
+  const section = ['saved', 'following'].includes(active) ? 'library' : active === 'picks' ? 'personal' : active;
   navigation.innerHTML = routes.map(([key, label, icon, route]) =>
     `<a href="${escape(locationFor(route))}" data-nav ${section === key ? 'aria-current="page"' : ''}>${glyph(icon)}${label}</a>`).join('');
   document.querySelector('#header-utility').innerHTML = pilot && !offline ? '<a href="/" class="quiet-button">Exit sample</a>' : session.enabled
@@ -295,6 +303,22 @@ function feedbackButtons(article) {
     + control('dislike', article, 'Show me less like this', 'down', article.rating === -1);
 }
 
+function storyReaction(label, value, next = '', extraId = '', selected) {
+  const action = extraId ? 'rate-pick' : 'decide';
+  return `<fieldset class="story-reaction"><legend>${escape(label)}</legend>
+    <div class="reaction-options">${[['Like', 1], ['Neutral', 0], ['Dislike', -1]].map(([text, rating]) =>
+      `<button type="button" class="action-button" data-action="${action}" data-id="${extraId}" data-value="${value}" data-rating="${rating}" aria-pressed="${selected === rating}" data-next="${escape(next)}">${text}</button>`).join('')}</div>
+    </fieldset>`;
+}
+
+function cardReaction(value, rating, id) {
+  const label = rating === 1 ? 'Liked' : rating === -1 ? 'Disliked' : rating === 0 ? 'Neutral' : 'Rate story';
+  return `<details class="skip-story"><summary class="quiet-button" id="rate-story-${id}">${label}</summary>
+    ${storyReaction('How was this story?', value || 'Passed', '', '', rating)}
+    ${value ? '<button type="button" class="quiet-button" data-action="decide" data-value="">Undo</button>' : ''}
+  </details>`;
+}
+
 function bookmark(article) {
   return `<div class="article-controls" data-controls>
     ${control('save', article, article.saved ? 'Remove saved article' : 'Save article', 'bookmark', article.saved)}
@@ -362,13 +386,13 @@ function currentItem(button) {
     return { key: dial.key, id: dial.items[index].id };
   }
 }
-async function decide(item, value) {
+async function decide(item, value, rating) {
   if (!item) return;
   try {
     const latest = localStorage.getItem(storageKey('openband.decisions.v1'));
     if (latest) decisions = JSON.parse(latest) || {};
   } catch { /* Use the current in-memory decisions. */ }
-  await api('decisions', { key: item.key, id: Number(item.id), value });
+  await api('decisions', { key: item.key, id: Number(item.id), value, rating });
   const log = decisions[item.key] ??= {};
   if (value) log[item.id] = value;
   else delete log[item.id];
@@ -423,10 +447,10 @@ function tunedStory() {
       <h2>${link(escape(item.title), item.href, '', true, 'tuned-title')}</h2>
       ${item.excerpt && item.excerpt !== item.title ? `<p class="tuned-excerpt">${escape(item.excerpt)}</p>` : ''}
       ${item.reason ? `<p class="reason">${escape(item.reason)}</p>` : ''}
-      <div class="tuned-source">${escape(publisher)}${item.multi ? ` · ${plural(item.sourceCount, 'reference')}` : ''}${decision ? ` · ${escape(decision)}` : ''}</div>
+      <div class="tuned-source">${escape(publisher)}${item.multi ? ` · ${plural(item.sourceCount, 'reference')}` : ''}${decision ? ` · ${escape(decision === 'Passed' ? 'Covered' : decision)}` : ''}</div>
       <div class="tuned-actions">${item.coverageHref ? link('Story background', item.coverageHref, 'subtle-link', true) : ''}
       ${storyBookmark(item)}
-      <button type="button" class="quiet-button" data-action="decide" data-value="${decision ? '' : 'Passed'}">${decision ? 'Undo' : 'Skip'}</button></div>
+      ${cardReaction(decision, dial.ratings[item.id], item.id)}</div>
     </div>`;
 
 }
@@ -442,15 +466,14 @@ function lineupRow(item, index) {
   const decision = decisions[dial.key]?.[item.id];
   return `<article class="lineup-row" data-lineup="${index}">
     <span class="lineup-number" aria-hidden="true">${channelNumber(index)}</span>
-    <div class="lineup-story"><div class="lineup-meta">${topicTag(item.topic)}<span class="meta-sep">/</span><span>${escape(item.lead?.publisher || item.credit)}</span>${decision || opened ? `<span class="opened">${escape(decision || 'Opened')}</span>` : ''}</div>
+    <div class="lineup-story"><div class="lineup-meta">${topicTag(item.topic)}<span class="meta-sep">/</span><span>${escape(item.lead?.publisher || item.credit)}</span>${decision || opened ? `<span class="opened">${escape(decision === 'Passed' ? 'Covered' : decision || 'Opened')}</span>` : ''}</div>
       <h3>${link(escape(item.title), item.href, '', true, `lineup-${item.id}`)}</h3>
       ${!dial.personal && item.excerpt && item.excerpt !== item.title ? `<p class="brief-excerpt">${escape(item.excerpt)}</p>` : ''}
       ${item.reason ? `<p class="reason">${escape(item.reason)}</p>` : ''}
     </div>
     <div class="lineup-actions">${item.coverageHref ? link(glyph('layers') + ' ' + plural(item.sourceCount, 'reference'), item.coverageHref, 'source-count', true) : ''}
       ${storyBookmark(item)}
-      <button class="quiet-button" data-action="decide" data-value="${decision ? '' : 'Passed'}">${decision ? 'Undo' : 'Skip'}</button>
-      ${dial.personal ? `<details class="options-menu"><summary aria-label="Recommendation feedback">•••</summary><div class="menu-panel" data-controls>${feedbackButtons(item.lead)}</div></details>` : ''}
+      ${cardReaction(decision, dial.ratings[item.id], item.id)}
     </div>
   </article>`;
 }
@@ -510,12 +533,14 @@ function editionPage(data, params) {
   for (const item of items) if (item.lead) remember(item.lead);
   const key = editionKey(day, personal);
   const opened = new Set(Array.isArray(readingLog[key]) ? readingLog[key] : []);
-  dial = { key, day, personal, opened, items, selected: 0 };
-  const handled = items.filter(item => decisions[key]?.[item.id]).length;
+  const ratings = edition?.ratings?.[key] || {};
+  dial = { key, day, personal, opened, items, ratings, selected: 0 };
+  const remaining = items.filter(item => !decisions[key]?.[item.id] || !Object.hasOwn(ratings, item.id));
+  const handled = items.length - remaining.length;
   const header = `<header class="issue-header paper-header"><div><div class="kicker"><span class="signal-bars" aria-hidden="true"></span>${pilot ? 'Sample edition' : personal ? 'Personal edition' : 'Morning edition'}</div><h1>${title}</h1></div>
     <div class="issue-tools">${dateBar(data, day)}<span>${items.length && handled === items.length ? 'You’re caught up · ' : ''}${plural(items.length, 'story', 'stories')}${!personal && edition?.feature ? ' · optional long read' : ''}</span>
     ${items.length ? `<span>${items.length - handled} remaining</span>` : ''}
-    ${handled && handled < items.length ? link('Continue briefing', items.find(item => !decisions[key]?.[item.id]).href, 'action-button', true) : ''}</div></header><div class="edition-progress" id="edition-progress" role="status" hidden></div>`;
+    ${handled && handled < items.length ? link('Continue briefing', remaining[0].href, 'action-button', true) : ''}</div></header><div class="edition-progress" id="edition-progress" role="status" hidden></div>`;
   if (!edition) return header + empty('Off the air', day === data.today ? 'Refresh your feeds to publish today’s edition.' : 'Choose another date to browse a published edition.',
     day === data.today ? '<button type="button" class="primary" data-action="refresh">Refresh feeds</button>' : '');
   const after = personal ? '' : `<div class="paper-after">${featureSection(edition.feature, day)}</div>`;
@@ -530,8 +555,60 @@ function editionPage(data, params) {
       <details class="briefing-tools"><summary>Browse headlines</summary><label>Jump to a story <select id="reader-jump"><option value="">Choose a headline</option>${items.map(item => `<option value="${escape(item.href)}">${escape(item.title)}</option>`).join('')}</select></label></details>
       ${briefs.map((item, i) => lineupRow(item, i + 1)).join('')}</section>` : ''}</div>
     <section class="paper-end" aria-label="Edition progress"><div><strong>${finished ? 'You’re caught up for ' + formatDate(day, { weekday: 'long' }) + '.' : personal ? 'End of your picks' : 'End of the briefing'}</strong><span>${handled} of ${items.length} covered</span></div>
-    ${!finished ? link('Continue briefing ' + glyph('next'), items.find(item => !decisions[key]?.[item.id]).href, 'action-button', true) : ''}
+    ${!finished ? link('Continue briefing ' + glyph('next'), remaining[0].href, 'action-button', true) : ''}
+    ${finished ? link('Get my picks', locationFor({ page: 'picks', date: day }), 'primary', true) : ''}
     ${personal ? link('Edit your interests', locationFor({ page: 'sources' }), 'subtle-link') : ''}</section>${after}`;
+}
+
+// Keep a requested batch stable while the reader opens articles or goes back.
+const pickBatches = new Map();
+function previousPickBatch(day) {
+  if (pickBatches.has(day)) return pickBatches.get(day);
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey('openband.picks.' + day)));
+    if (Array.isArray(saved?.recommendations) && Array.isArray(saved?.served) && saved.rated) {
+      pickBatches.set(day, saved);
+      return saved;
+    }
+  } catch { /* An unavailable session store still permits in-tab batches. */ }
+}
+function storePickBatch(day, batch) {
+  pickBatches.set(day, batch);
+  try { sessionStorage.setItem(storageKey('openband.picks.' + day), JSON.stringify(batch)); } catch { /* Use memory. */ }
+}
+
+async function loadPickBatch(day, signal, more = false) {
+  const previous = previousPickBatch(day);
+  if (previous && !more) return previous;
+  const served = previous?.served || [];
+  const query = new URLSearchParams({ date: day });
+  if (served.length) query.set('exclude', served.join(','));
+  const { recommendations } = await api('recommendations?' + query, undefined, signal);
+  const batch = { served: [...new Set([...served, ...recommendations.map(item => item.id)])], recommendations,
+    rated: { ...previous?.rated, ...Object.fromEntries(recommendations.filter(item => item.rated).map(item => [item.id, item.rating])) } };
+  storePickBatch(day, batch);
+  return batch;
+}
+
+function picksPage(day, batch) {
+  const remaining = batch.recommendations.filter(article => !Object.hasOwn(batch.rated, article.id)).length;
+  return `<section class="management-page next-picks">${backLink(locationFor({ date: day }), 'Back to the edition')}
+    <header class="management-header"><h1>Your next <em>stories.</em></h1>
+    <p>${batch.recommendations.length ? plural(batch.recommendations.length, 'pick') + ' for ' + shortDate(day) : 'You’ve reached the end of the available picks for this edition.'}</p></header>
+    <div class="saved-list">${batch.recommendations.map(article => {
+      remember(article);
+      const rated = batch.rated[article.id];
+      return `<article class="pick-row saved-row"><div><div class="lineup-meta">${topicTag(article.topic)}<span>${escape(article.publisher)}</span></div>
+        <h2>${link(escape(article.title), articlePath(article, { page: 'picks', date: day }), '', true)}</h2>
+        ${article.excerpt ? `<p class="brief-excerpt">${escape(article.excerpt)}</p>` : ''}
+        <p class="pick-reason">${escape(article.reason)}</p>
+        ${rated !== undefined ? `<small>Rated · ${rated === 1 ? 'Like' : rated === -1 ? 'Dislike' : 'Neutral'}</small>` : ''}</div>
+        <div class="lineup-actions">${bookmark(article)}<details class="skip-story"><summary class="quiet-button">${rated === undefined ? 'Rate' : 'Edit rating'}</summary>
+        ${storyReaction('How was this pick?', 'Read', '', article.id, rated)}</details></div></article>`;
+    }).join('')}</div><div class="tuned-actions">
+    ${batch.recommendations.length === 3 && !remaining && batch.served.length < 90 ? '<button type="button" class="action-button" data-action="more-picks">Get another set</button>' : ''}
+    ${remaining ? `<span class="quiet">${plural(remaining, 'pick')} left to rate</span>` : batch.recommendations.length && batch.recommendations.length < 3 ? '<span class="quiet">All available picks covered.</span>' : ''}
+    ${link('Tune my interests', locationFor({ page: 'sources' }), 'subtle-link')}</div></section>`;
 }
 
 function followingPage(data) {
@@ -708,8 +785,7 @@ function storyPage(story, edition, thread) {
       ${history.length > 1 ? `<aside class="story-history"><h2>Story so far</h2><ol>${history.map(dev => `<li><time datetime="${escape(dev.day)}">${escape(shortDate(dev.day))}</time>
         ${dev.story_id === story.id ? `<strong>${escape(dev.title)}</strong>` : link(escape(dev.title), locationFor({ date: dev.day, story: dev.story_id }), '', true)}
         ${dev.publisher ? `<small>${escape(dev.publisher)}</small>` : ''}</li>`).join('')}</ol></aside>` : ''}</div>
-    <div class="edition-decisions"><button class="action-button" data-action="decide" data-value="${value ? '' : 'Read'}">${value ? 'Undo ' + escape(value.toLowerCase()) : 'Mark read'}</button>
-      ${value ? '' : '<button class="quiet-button" data-action="decide" data-value="Passed">Skip</button>'}</div>
+    <div class="edition-decisions">${value ? cardReaction(value, edition.ratings?.[editionKey(edition.day, false)]?.[story.id], story.id) : storyReaction('Rate to finish this story', 'Read')}</div>
   </article>`;
 }
 
@@ -770,9 +846,10 @@ function articlePage(article, params, edition) {
   const position = personal ? recommendations.findIndex(item => item.id === article.id) : index;
   const total = personal ? recommendations.length : (edition?.stories.length ?? 0);
   const list = position >= 0 ? editionItems(edition, personal) : [];
+  const ratings = edition?.ratings?.[editionKey(edition.day, personal)] || {};
   const log = edition?.decisions?.[editionKey(edition.day, personal)] || {};
   const remaining = [...list.slice(position + 1), ...list.slice(0, position)];
-  const next = remaining.find(item => !log[item.id]);
+  const next = remaining.find(item => !log[item.id] || !Object.hasOwn(ratings, item.id));
   const nextHref = next?.href || locationFor({ date: params.date, view: personal ? 'for-you' : '' });
   const series = astronomyPicture(article);
   const published = new Date(article.published);
@@ -781,9 +858,10 @@ function articlePage(article, params, edition) {
     ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(published) : '';
   const coverage = params.story && params.view !== 'front-page';
   const target = coverage ? locationFor({ date: params.date, story: params.story })
+    : params.page === 'picks' ? locationFor({ page: 'picks', date: params.date })
     : ['following', 'saved'].includes(params.page) ? locationFor({ page: params.page })
     : locationFor({ date: params.date, view: params.view === 'for-you' ? params.view : '' });
-  const back = coverage ? 'Back to the story' : params.page === 'following' ? 'Back to Following' : params.page === 'saved' ? 'Back to saved' : editionBack(params.date);
+  const back = coverage ? 'Back to the story' : params.page === 'picks' ? 'Back to your picks' : params.page === 'following' ? 'Back to Following' : params.page === 'saved' ? 'Back to saved' : editionBack(params.date);
   return `<div class="reading-page" data-size="${readingSize}"${series ? ' data-astronomy' : ''}>
     <div class="reader-location">${backLink(target, personal ? ('Back to For You' + (params.date ? ' · ' + shortDate(params.date) : '')) : back)}
       ${position >= 0 ? `<span>${personal ? 'For you' : 'Daily dial'} · ${position + 1} of ${total}</span>` : ''}</div>
@@ -798,8 +876,10 @@ function articlePage(article, params, edition) {
     </header>
     ${story && params.view === 'front-page' && (story.thread_id || story.coverage.length > 1) ? link('Story background and references ' + glyph('layers'), locationFor({ date: params.date, story: story.id }), 'subtle-link', true) : ''}
     ${readerBlock(article)}
-    ${position >= 0 ? `<nav class="next-story" aria-label="Continue the edition"><button class="primary" data-action="decide" data-value="Read" data-next="${escape(nextHref)}">${next ? 'Finish and continue · ' + escape(next.title) : 'Finish edition'}</button>
-      <button class="quiet-button" data-action="decide" data-value="Passed" data-next="${escape(nextHref)}">Skip</button></nav>` : ''}
+    ${position >= 0 ? `<nav class="next-story" aria-label="Continue the edition">
+      ${storyReaction(next ? 'Rate this story and continue' : 'Rate this story to finish the edition', 'Read', nextHref, '', ratings[list[position].id])}
+      ${next ? `<small>Up next · ${escape(next.title)}</small>` : ''}
+    </nav>` : params.page === 'picks' ? storyReaction('Rate this story to return to your picks', 'Read', '', article.id, previousPickBatch(params.date)?.rated[article.id]) : ''}
     ${story?.coverage.length > 1 ? `<aside class="related-coverage" aria-label="Compare sources">
       <h2>Keep exploring this story</h2>
       <ul>${story.coverage.filter((candidate) => candidate.id !== article.id).map((candidate) => `<li>
@@ -807,8 +887,8 @@ function articlePage(article, params, edition) {
         ${link(escape(coverageTitle(candidate)), articlePath(candidate, { date: params.date, story: params.story }), '', true, `related-${candidate.id}`)}
       </li>`).join('')}</ul>
     </aside>` : ''}
-    <details class="article-feedback"><summary>Reading preferences</summary><div class="reader-feedback" data-controls>${feedbackButtons(article)}
-      ${article.shopping_deal ? '<button class="quiet-button" data-action="fewer-deals">Fewer deals</button>' : ''}</div></details>
+    ${position < 0 && params.page !== 'picks' ? `<section class="article-feedback"><h2>More stories like this?</h2><div class="reader-feedback" data-controls>${feedbackButtons(article)}</div></section>` : ''}
+    ${article.shopping_deal ? '<button class="quiet-button" data-action="fewer-deals">Fewer deals</button>' : ''}
   </div>`;
 }
 
@@ -859,7 +939,7 @@ function sourcesPage(settings) {
 function pendingArticle(article, params, status) {
   const story = params.story && params.view !== 'front-page';
   const back = story ? { date: params.date, story: params.story } : { page: params.page, date: params.date, view: params.view === 'for-you' ? params.view : '' };
-  const label = story ? 'Back to the story' : params.page ? 'Back to Library' : params.view === 'for-you' ? 'Back to For You' : editionBack(params.date);
+  const label = story ? 'Back to the story' : params.page === 'picks' ? 'Back to your picks' : params.page ? 'Back to Library' : params.view === 'for-you' ? 'Back to For You' : editionBack(params.date);
   return `<article class="reading-page">${backLink(locationFor(back), label)}<header class="reading-header"><p class="eyebrow">${escape(article.publisher)}</p><h1>${escape(article.title)}</h1></header>${readerExcerpt(article)}${status}</article>`;
 }
 
@@ -894,7 +974,7 @@ async function render(options = {}) {
   navBar(params);
   const articleId = /^\d+$/.test(params.article) ? params.article : '';
   const route = articleId ? 'article' : params.page || (params.story ? 'story' : 'edition');
-  const pageNames = { following: 'Followed stories', article: 'Article', edition: 'Edition', saved: 'Saved', sources: 'Sources & interests', story: 'Story' };
+  const pageNames = { picks: 'Your next stories', following: 'Followed stories', article: 'Article', edition: 'Edition', saved: 'Saved', sources: 'Sources & interests', story: 'Story' };
   const title = Object.hasOwn(pageNames, route) ? pageNames[route] : pageNames.edition;
   const knownArticle = articles.get(Number(articleId));
   const savedSettings = route === 'sources' && lastPreferences;
@@ -917,7 +997,10 @@ async function render(options = {}) {
       ${link('Back to today', locationFor(), 'subtle-link')}`);
   }, 3000) : undefined;
   const get = (path) => api(path, undefined, controller.signal);
-  const editionPath = `edition${params.date ? `?${new URLSearchParams({ date: params.date })}` : ''}`;
+  const issueQuery = new URLSearchParams();
+  if (params.date) issueQuery.set('date', params.date);
+  if (pilot && params.view === 'for-you') issueQuery.set('personal', '1');
+  const editionPath = issueQuery.size ? 'edition?' + issueQuery : 'edition';
   try {
     let html;
     let displayedArticle;
@@ -928,6 +1011,22 @@ async function render(options = {}) {
       ]);
       html = readerLayout(articlePage(article, params, issue?.edition), issue?.edition, params);
       displayedArticle = article;
+    } else if (params.page === 'picks') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(params.date || '')) throw new Error('Open a dated edition to get your picks.');
+      const { edition } = await get(editionPath);
+      const finished = edition && [false, true].some(personal => {
+        const key = editionKey(edition.day, personal);
+        const items = personal ? edition.recommendations : edition.stories;
+        return items.length && items.every(item => edition.decisions?.[key]?.[item.id] &&
+          Object.hasOwn(edition.ratings?.[key] || {}, item.id));
+      });
+      if (finished) {
+        const batch = await loadPickBatch(params.date, controller.signal);
+        html = picksPage(params.date, batch);
+      } else {
+        html = pageStatus('Finish your edition first', `<p>Rate each story in your briefing or For you to unlock your next picks.</p>
+          ${link('Back to the edition', locationFor({ date: params.date }), 'action-button')}`);
+      }
     } else if (params.page === 'following') {
       html = libraryTabs('following') + followingPage(await get('following'));
     } else if (params.page === 'saved') {
@@ -1199,10 +1298,18 @@ async function updateArticle(article, action, button) {
     if (action === 'save') {
       const { saved } = await api(`articles/${article.id}/save`, { value: !article.saved });
       article.saved = saved;
+      const params = pageParams();
+      if (params.page === 'picks') {
+        const batch = previousPickBatch(params.date);
+        const stored = batch?.recommendations.find(item => item.id === article.id);
+        if (stored) {
+          stored.saved = saved;
+          storePickBatch(params.date, batch);
+        }
+      }
 
       if (item && main.querySelector('.receiver')) { await render(); return; }
       notify(saved ? 'Saved for later.' : 'Removed from saved articles.');
-      const params = pageParams();
       if (params.page === 'saved' && !params.article) {
         await render();
         return;
@@ -1313,18 +1420,53 @@ document.addEventListener('click', async (event) => {
       notify('Fewer shopping deals in future editions.');
       return;
     }
+    if (action === 'more-picks') {
+      button.disabled = true;
+      const day = pageParams().date;
+      const token = renderToken;
+      try {
+        await loadPickBatch(day, pageRequest?.signal, true);
+        if (token === renderToken) await render({ focus: true });
+      } finally { button.disabled = false; }
+      return;
+    }
+    if (action === 'rate-pick') {
+      const { date, article } = pageParams();
+      const id = Number(button.dataset.id);
+      const rating = Number(button.dataset.rating);
+      const group = button.closest('fieldset');
+      const token = renderToken;
+      group.disabled = true;
+      try {
+        await api(`articles/${id}/feedback`, { value: rating, explicit: true });
+        const batch = previousPickBatch(date);
+        if (batch) {
+          batch.rated[id] = rating;
+          storePickBatch(date, batch);
+        }
+        if (token === renderToken) {
+          notify('Rating saved.');
+          if (article) nav(locationFor({ page: 'picks', date }));
+          else await render();
+        }
+      } finally { group.disabled = false; }
+      return;
+    }
     if (action === 'decide') {
       const item = currentItem(button);
       const token = renderToken;
-      const controls = button.closest('.next-story, .edition-decisions')?.querySelectorAll('[data-action="decide"]') || [button];
+      const controls = button.closest('.story-reaction, .edition-decisions')?.querySelectorAll('[data-action="decide"]') || [button];
       for (const control of controls) control.disabled = true;
       try {
-        await decide(item, button.dataset.value);
+        const rating = button.dataset.rating === undefined ? undefined : Number(button.dataset.rating);
+        if (button.dataset.value && ![-1, 0, 1].includes(rating)) throw new Error('Choose a rating to finish this story.');
+        await decide(item, button.dataset.value, rating);
         if (renderToken !== token) return;
         const params = pageParams();
         if (button.dataset.next) return nav(button.dataset.next, true);
         if (params.article || params.story) return nav(locationFor({ date: params.date, view: params.view === 'for-you' ? 'for-you' : '' }));
-        return render();
+        await render();
+        document.getElementById('rate-story-' + item.id)?.focus({ preventScroll: true });
       } finally {
         for (const control of controls) control.disabled = false;
       }

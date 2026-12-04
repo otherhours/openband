@@ -28,6 +28,7 @@ const readerArticle: Article = {
   full_text: false,
   saved: false,
   rating: 0,
+  rated: false,
   paywalled: false,
   resolved: 1,
   snapshot: null,
@@ -149,6 +150,7 @@ Deno.test("The edition scheduler accepts only a fresh signed refresh request", (
           recommendations: [],
           feature: null,
           decisions: {},
+          ratings: {},
         },
         dates: [day ?? today],
         today,
@@ -294,6 +296,19 @@ Deno.test("following, historical dates and private reading-state writes use the 
         }),
         env,
       });
+    assert((await get("/api/recommendations?date=2026-02-01")).status === 401);
+    assert((await get("/api/recommendations?date=2026-02-01&exclude=1,-5",true)).status === 400);
+    const originalPicks = store.recommendations;
+    try {
+      store.recommendations = (day,cutoff,excluded) => {
+        assert(day === "2026-02-01" && cutoff > 0 && excluded.join(",") === "2,3");
+        return Promise.resolve({ recommendations: [] });
+      };
+      const picks = await get("/api/recommendations?date=2026-02-01&exclude=2,3",true);
+      assert(picks.status === 200 && (await picks.json()).recommendations.length === 0);
+    } finally {
+      store.recommendations = originalPicks;
+    }
     assert((await get("/api/following")).status === 401);
     assert((await get("/api/threads/1")).status === 401);
     assert(
@@ -310,6 +325,8 @@ Deno.test("following, historical dates and private reading-state writes use the 
           id: 22,
           value: "Read",
         }],
+        ["/api/decisions", { key:"2026-02-01/edition", id:22, value:"Read" }],
+        ["/api/decisions", { key:"2026-02-01/edition", id:22, value:"Read", rating:2 }],
         ["/api/threads/22/follow", { story_id: 22, following: "yes" }],
       ] as const
     ) {

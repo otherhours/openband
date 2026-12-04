@@ -95,8 +95,9 @@ build-pages:
     - npm --prefix scripts/ci audit --audit-level=high
     - node --check web/app.js
     - rm -rf dist
-    - node scripts/build-pages.mjs
-    - node scripts/build-sample.mjs
+    - npm ci --no-audit --no-fund
+    - npm audit --audit-level=high
+    - npm run build
     - node scripts/ci/check-bundle.mjs
     - node scripts/ci/release-artifact.mjs stamp
   artifacts:

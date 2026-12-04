@@ -87,5 +87,12 @@
     "xml-naming@0.3.0": {
       "integrity": "sha512-ghig2TBE/H11aOVgmahA3MhimvkBr6JIYknH/Dhdk10nXwdbIqBJsbfMxpvFPG8bAw77gN29aQWvKpmVoPlvPQ=="
     }
+  },
+  "workspace": {
+    "packageJson": {
+      "dependencies": [
+        "npm:astro@7.3.6"
+      ]
+    }
   }
 }
