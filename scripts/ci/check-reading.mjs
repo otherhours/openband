@@ -84,7 +84,7 @@ try {
     await page.getByRole('link', { name: 'Read a sample edition', exact: true }).click();
     await page.locator('#tuned-title').waitFor();
     assert.equal(new URL(page.url()).pathname, '/app');
-    assert.match(await page.locator('.cover-art').evaluate(el => getComputedStyle(el).backgroundImage), /art\/space\.webp/);
+    assert.match(await page.locator('.tuned-story .cover-art').evaluate(el => getComputedStyle(el).backgroundImage), /art\/space\.webp/);
     assert.equal(await page.locator('.cover-art img').count(), 0);
     assert.match(await page.locator('#tuned-title').innerText(), /DART/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
