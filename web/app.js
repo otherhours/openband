@@ -535,12 +535,14 @@ function editionPage(data, params) {
   const opened = new Set(Array.isArray(readingLog[key]) ? readingLog[key] : []);
   const ratings = edition?.ratings?.[key] || {};
   dial = { key, day, personal, opened, items, ratings, selected: 0 };
-  const remaining = items.filter(item => !decisions[key]?.[item.id] || !Object.hasOwn(ratings, item.id));
+  const remaining = items.filter(item => personal
+    ? !opened.has(String(item.id)) && !decisions[key]?.[item.id]
+    : !decisions[key]?.[item.id] || !Object.hasOwn(ratings, item.id));
   const handled = items.length - remaining.length;
   const header = `<header class="issue-header paper-header"><div><div class="kicker"><span class="signal-bars" aria-hidden="true"></span>${pilot ? 'Sample edition' : personal ? 'Personal edition' : 'Morning edition'}</div><h1>${title}</h1></div>
     <div class="issue-tools">${dateBar(data, day)}<span>${items.length && handled === items.length ? 'You’re caught up · ' : ''}${plural(items.length, 'story', 'stories')}${!personal && edition?.feature ? ' · optional long read' : ''}</span>
     ${items.length ? `<span>${items.length - handled} remaining</span>` : ''}
-    ${handled && handled < items.length ? link('Continue briefing', remaining[0].href, 'action-button', true) : ''}</div></header><div class="edition-progress" id="edition-progress" role="status" hidden></div>`;
+    ${handled && handled < items.length ? link(personal ? 'Resume For You' : 'Continue briefing', remaining[0].href, 'action-button', true) : ''}</div></header><div class="edition-progress" id="edition-progress" role="status" hidden></div>`;
   if (!edition) return header + empty('Off the air', day === data.today ? 'Refresh your feeds to publish today’s edition.' : 'Choose another date to browse a published edition.',
     day === data.today ? '<button type="button" class="primary" data-action="refresh">Refresh feeds</button>' : '');
   const after = personal ? '' : `<div class="paper-after">${featureSection(edition.feature, day)}</div>`;
@@ -548,15 +550,19 @@ function editionPage(data, params) {
   if (!items.length) return header + empty(personal ? 'Find your frequency' : 'No stories in this edition', personal ? 'Follow topics or sources to shape your next personal edition.' : 'Choose another edition from the date menu.',
     personal ? link('Explore sources', locationFor({ page: 'sources' }), 'primary') : '') + after;
   const finished = handled === items.length;
-  const briefs = items.slice(1);
+  const briefs = personal ? items.slice(1, 5) : items.slice(1);
+  const extra = personal ? items.slice(5) : [];
+  const morningFinished = extra.length && items.slice(0, 5).every(item => !remaining.includes(item));
   return header + `<div class="paper-grid${briefs.length ? '' : ' single-lead'}">
     <section class="paper-lead receiver" aria-label="Featured story"><div id="tuned-story" class="tuned-story" >${tunedStory()}</div></section>
-    ${briefs.length ? `<section class="paper-briefs lineup" aria-label="Other stories"><header class="lineup-heading"><h2>${personal ? 'More picks' : 'The briefing'}</h2><small class="headline-keys">← → to browse · Enter to read</small></header>
+    ${briefs.length ? `<section class="paper-briefs lineup" aria-label="Other stories"><header class="lineup-heading"><h2>${personal ? 'Morning picks' : 'The briefing'}</h2><small class="headline-keys">← → to browse · Enter to read</small></header>
       <details class="briefing-tools"><summary>Browse headlines</summary><label>Jump to a story <select id="reader-jump"><option value="">Choose a headline</option>${items.map(item => `<option value="${escape(item.href)}">${escape(item.title)}</option>`).join('')}</select></label></details>
       ${briefs.map((item, i) => lineupRow(item, i + 1)).join('')}</section>` : ''}</div>
+    ${extra.length ? `<section class="paper-briefs lineup" aria-label="More for you"><header class="lineup-heading"><h2>More for you</h2><span>${morningFinished ? 'Morning picks finished · ' : ''}${extra.length} more today</span></header>
+      ${extra.map((item, i) => lineupRow(item, i + 5)).join('')}</section>` : ''}
     <section class="paper-end" aria-label="Edition progress"><div><strong>${finished ? 'You’re caught up for ' + formatDate(day, { weekday: 'long' }) + '.' : personal ? 'End of your picks' : 'End of the briefing'}</strong><span>${handled} of ${items.length} covered</span></div>
     ${!finished ? link('Continue briefing ' + glyph('next'), remaining[0].href, 'action-button', true) : ''}
-    ${finished ? link('Get my picks', locationFor({ page: 'picks', date: day }), 'primary', true) : ''}
+    ${finished && !personal ? link('Get my picks', locationFor({ page: 'picks', date: day }), 'primary', true) : ''}
     ${personal ? link('Edit your interests', locationFor({ page: 'sources' }), 'subtle-link') : ''}</section>${after}`;
 }
 
@@ -849,7 +855,10 @@ function articlePage(article, params, edition) {
   const ratings = edition?.ratings?.[editionKey(edition.day, personal)] || {};
   const log = edition?.decisions?.[editionKey(edition.day, personal)] || {};
   const remaining = [...list.slice(position + 1), ...list.slice(0, position)];
-  const next = remaining.find(item => !log[item.id] || !Object.hasOwn(ratings, item.id));
+  const opened = personal ? new Set(readingLog[editionKey(params.date, true)] || []) : null;
+  const next = remaining.find(item => personal
+    ? !opened.has(String(item.id)) && !log[item.id]
+    : !log[item.id] || !Object.hasOwn(ratings, item.id));
   const nextHref = next?.href || locationFor({ date: params.date, view: personal ? 'for-you' : '' });
   const series = astronomyPicture(article);
   const published = new Date(article.published);

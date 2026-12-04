@@ -5,7 +5,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const FRONT_TARGET = 5;
 const FRONT_LIMIT = 7;
-const PERSONAL_LIMIT = 5;
+const PERSONAL_LIMIT = 20;
 const STOP = new Set(
   `
   a about after again all an and are as at be been before being but by can could did do
@@ -69,6 +69,7 @@ export interface EditorialArticle {
   priority: number;
   following: number;
   follow_name: string | null;
+  body_chars?: number;
 }
 
 export interface EditorialFeedback {
@@ -405,26 +406,15 @@ export function personalPage(
   cutoff: number,
   fewerDeals = false,
 ): { articleId: EditorialArticle["id"]; reason: string }[] {
-  const likedTopics = new Set(feedback.filter(row => row.value > 0).map(row => row.topic));
-  const likedDomains = new Set(feedback.filter(row => row.value > 0).map(row => row.domain));
   const signals = feedback.map(row => ({ ...row, rated: true, rating: row.value, updated_at: row.rated }));
-  const personalized: EditorialArticle[] = [];
-  const discovery: EditorialArticle[] = [];
-  for (const article of articles) {
-    if (shown.has(String(article.id)) || routinePromotion(article.title)) continue;
-    if (article.following || followedTopics.has(article.topic) ||
-      likedTopics.has(article.topic) || likedDomains.has(article.domain)) {
-      personalized.push(article);
-    } else if (article.title.trim() && article.resolved && !isShoppingDeal(article.title)) {
-      discovery.push(article);
-    }
-  }
-  const options = { topics: [...followedTopics], fewerDeals, now: cutoff };
-  const explore = rankPicks(discovery, signals, { ...options, limit: PERSONAL_LIMIT });
-  const picks = rankPicks(personalized, signals, {
-    ...options, limit: explore.length ? PERSONAL_LIMIT - 1 : PERSONAL_LIMIT,
+  const shownTitles = new Set(articles.filter(article => shown.has(String(article.id)))
+    .map(article => dispatchTokens(article.title).join(" ")));
+  const candidates = groupStories(articles).flatMap((group, event) => {
+    if (group.some(article => shown.has(String(article.id)) || shownTitles.has(dispatchTokens(article.title).join(" ")))) return [];
+    return group.filter(article => article.title.trim() && !/^https?:\/\//i.test(article.publisher) && !routinePromotion(article.title) &&
+      (article.body_chars ?? 0) >= 600).map(article => ({ ...article, event }));
   });
-  // Reserve one discovery on full personal slates, filling unused slots on quiet days.
-  return [...picks, ...explore.slice(0, PERSONAL_LIMIT - picks.length)]
-    .map(({ id, reason }) => ({ articleId: id, reason }));
+  return rankPicks(candidates, signals, {
+    topics: [...followedTopics], fewerDeals, now: cutoff, limit: PERSONAL_LIMIT, edition: true,
+  }).map(({ id, reason }) => ({ articleId: id, reason }));
 }

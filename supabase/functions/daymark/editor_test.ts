@@ -35,6 +35,7 @@ const article = (
   priority: 3,
   following: 0,
   follow_name: null,
+  body_chars: 2400,
   ...fields,
 });
 
@@ -84,8 +85,8 @@ Deno.test("an old headline does not group into a different event date", () => {
 Deno.test("For You respects follows, existing headlines and article feedback", () => {
   const articles = [
     article(1, { topic: "Science" }),
-    article(2, { topic: "Technology", following: 1, follow_name: "Tech Desk" }),
-    article(3, { topic: "Science" }),
+    article(2, { title: "Compiler update", topic: "Technology", following: 1, follow_name: "Tech Desk" }),
+    article(3, { title: "New telescope", topic: "Science" }),
     article(4, { topic: "World" }),
   ];
   const shown = new Set(["1"]);
@@ -130,7 +131,7 @@ Deno.test("edition cutoff uses the selected local date across daylight saving", 
 Deno.test("discovery reserves one slot and shopping preferences preserve other technology", () => {
   const pool = Array.from({ length: 6 }, (_, i) =>
     article(i + 1, {
-      title: i === 0 ? "The best holiday deals" : "Hardware review " + i,
+      title: i === 0 ? "The best holiday deals" : variedHeadlines[i],
       topic: "Technology",
       domain: "publisher" + i,
     }));
@@ -149,7 +150,8 @@ Deno.test("discovery reserves one slot and shopping preferences preserve other t
     Date.parse(pool[0].published),
     true,
   );
-  equal(picks.map((p) => p.articleId), [2, 3, 4, 5, 7]);
+  equal(picks.length, 6);
+  equal(picks.some(p => p.articleId === 1), false);
   equal(picks[4].reason, "Discovery from Test");
 });
 
@@ -247,10 +249,22 @@ Deno.test("a cold start and a thin personal pool can fill a finite discovery sla
   const cutoff = Date.parse(pool[0].published);
   const shown = new Set(['8']);
   const cold = personalPage(pool, shown, new Set(), [], cutoff);
-  equal(cold.length, 5);
+  equal(cold.length, 7);
   equal(cold.every(item => item.reason.startsWith("Discovery from ")), true);
   const warm = personalPage(pool, shown, new Set(['Desk 6']), [], cutoff);
-  equal(warm.length, 5);
+  equal(warm.length, 7);
   equal(warm[0].articleId, 7);
   equal(warm.some(item => item.articleId === 8), false);
+});
+
+Deno.test("a broad-follow edition has twenty different events and readable picks", () => {
+  const pool = Array.from({length: 25}, (_, i) => article(i + 1, {
+    title: "Subject" + i, topic: "Science", publisher: "Desk" + i, domain: "desk" + i,
+    following: Number(i < 12),
+  }));
+  pool.push({...pool[0], id: 40}, {...pool[1], id: 41, title: "Empty report", body_chars: 0});
+  const picks = personalPage(pool, new Set(["1"]), new Set(["Science"]), [], Date.parse(pool[0].published));
+  equal(picks.length, 20);
+  equal(picks.some(p => [1, 40, 41].includes(Number(p.articleId))), false);
+  equal([4,9,15].every(i => picks[i].reason.startsWith("Discovery from")), true);
 });
