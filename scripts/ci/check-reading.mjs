@@ -42,14 +42,17 @@ try {
       const day = '2026-12-03';
       let releaseFollowing;
       const gate = new Promise(resolve => { releaseFollowing = resolve; });
+      const requests = [];
       const signedIn = async route => {
         const path = new URL(route.request().url()).pathname;
+        requests.push(path);
         if (path === '/api/following') await gate;
         const responses = {
           '/api/auth/session': { enabled: true, authenticated: true },
           '/api/edition': { today: day, dates: [day], edition: { day, stories: [], recommendations: [] } },
           '/api/following': { threads: [], resume: [] },
           '/api/refresh': { status: 'done' },
+          '/api/saved': [],
         };
         assert.ok(Object.hasOwn(responses, path), path);
         await route.fulfill({ json: responses[path] });
@@ -60,6 +63,18 @@ try {
         await page.goto(origin + '/app', { waitUntil: 'domcontentloaded' });
         await pending;
         await page.getByRole('heading', { name: 'No stories in this edition' }).waitFor({ timeout: 5000 });
+        const followingResponse = page.waitForResponse(origin + '/api/following');
+        releaseFollowing();
+        await (await followingResponse).finished();
+        await page.getByRole('link', { name: 'Saved', exact: true }).click();
+        await page.getByRole('heading', { name: 'Keep a good find' }).waitFor();
+        for (const name of ['Today', 'Saved', 'For you']) {
+          const before = requests.length;
+          await page.getByRole('link', { name, exact: true }).click();
+          const heading = { Today: 'No stories in this edition', Saved: 'Keep a good find', 'For you': 'Find your frequency' }[name];
+          await page.getByRole('heading', { name: heading }).waitFor();
+          assert.deepEqual(requests.slice(before), [], 'Warm navigation fetched data for ' + name);
+        }
       } finally {
         releaseFollowing();
         await page.unroute(origin + '/api/**', signedIn);

@@ -73,8 +73,73 @@ function httpURL(value) {
   }
 }
 
+// This cache lives only in the open reader tab. Auth and transient job results
+// always come from the server. Store snapshots because rendering mutates articles.
+const responses = new Map();
+let cacheRevision = 0;
+const changes = !pilot && typeof BroadcastChannel !== 'undefined'
+  ? new BroadcastChannel('openband.reader-changes') : null;
+
+function invalidate(path) {
+  cacheRevision++;
+  const progress = path.match(/^articles\/(\d+)\/progress$/);
+  for (const key of responses.keys()) {
+    if (progress && key !== 'following' && key !== 'articles/' + progress[1]) continue;
+    if (path.startsWith('threads/') && key !== 'following' && !key.startsWith('threads/')) continue;
+    if (path.startsWith('decisions') && !key.startsWith('edition')) continue;
+    if (key.endsWith('/reader') && !path.startsWith('auth/') && path !== 'refresh' &&
+        path !== key.replace('/reader', '/archive')) continue;
+    responses.delete(key);
+  }
+}
+
+function changed(path) {
+  invalidate(path);
+  changes?.postMessage(path);
+}
+
+if (changes) changes.onmessage = event => {
+  if (typeof event.data !== 'string') return;
+  invalidate(event.data);
+  if (event.data.startsWith('auth/')) location.reload();
+};
+
+function keep(path, result, ttl) {
+  responses.delete(path);
+  responses.set(path, { value: structuredClone(result), expires: Date.now() + ttl });
+  if (responses.size > 48) responses.delete(responses.keys().next().value);
+}
+
+function lifetime(path) {
+  if (path === 'edition') return 60_000;
+  if (path.startsWith('edition?') || /^articles\/\d+(\/reader)?$/.test(path)) return 15 * 60_000;
+  if (['preferences', 'following', 'saved'].includes(path) || path.startsWith('threads/')) return 60_000;
+  if (path === 'refresh') return 30_000;
+  return 0;
+}
+
 async function api(path, payload, signal) {
   if (pilot) return window.OpenbandPilot.api(path, payload, signal);
+  const reader = /^articles\/\d+\/reader$/.test(path);
+  const ttl = payload === undefined || reader ? lifetime(path) : 0;
+  const revision = cacheRevision;
+  const cached = ttl && responses.get(path);
+  signal?.throwIfAborted();
+  if (cached && cached.expires > Date.now()) return structuredClone(cached.value);
+  const data = await requestApi(path, payload, signal);
+  if (payload !== undefined && !reader) changed(path);
+  if (ttl && revision === cacheRevision && (!reader || data.status === 'ready') &&
+      (path !== 'refresh' || ['idle', 'done'].includes(data.status))) {
+    keep(path, data, ttl);
+    // Clicking the lead uses the dated URL for the issue just loaded on Today.
+    if (path === 'edition' && data.edition?.day) {
+      keep('edition?date=' + data.edition.day, data, lifetime('edition?'));
+    }
+  }
+  return data;
+}
+
+async function requestApi(path, payload, signal) {
   const options = payload === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   };
@@ -180,6 +245,7 @@ function signInPage(message) {
 }
 
 function showSignIn(message = '') {
+  invalidate('auth/session');
   session = { enabled: true, authenticated: false };
   articles.clear();
   archiveStates.clear();
@@ -1017,6 +1083,7 @@ function followRefresh(start) {
       const params = pageParams();
       refreshDisplay('');
       if (state.status === 'error') throw new Error(state.error);
+      if (state.edition === 'published') changed('refresh');
       if (state.edition === 'published' && !params.page && !params.story && !params.article
           && (start || !params.date || params.date === state.day)) {
         if (start) history.replaceState({ scroll: 0 }, '', locationFor({ date: state.day, view: params.view }));
