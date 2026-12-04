@@ -68,10 +68,10 @@ try {
         await (await followingResponse).finished();
         await page.getByRole('link', { name: 'Library', exact: true }).click();
         await page.getByRole('heading', { name: 'Keep a good find' }).waitFor();
-        for (const name of ['Today', 'Saved', 'Today', 'For you']) {
+        for (const name of ['Today', 'Library', 'Today', 'For you']) {
           const before = requests.length;
           await page.getByRole('link', { name, exact: true }).click();
-          const heading = { Today: 'No stories in this edition', Saved: 'Keep a good find', 'For you': 'Find your frequency' }[name];
+          const heading = { Today: 'No stories in this edition', Library: 'Keep a good find', 'For you': 'Find your frequency' }[name];
           await page.getByRole('heading', { name: heading }).waitFor();
           assert.deepEqual(requests.slice(before), [], 'Warm navigation fetched data for ' + name);
         }
@@ -93,7 +93,7 @@ try {
     assert.equal(await page.locator('#sign-in').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.screenshot({ path: 'reading-checks/intro-' + width + '.png', fullPage: true });
-    await page.locator('.intro-actions').getByRole('link', { name: 'Open the app', exact: true }).click();
+    await page.locator('.intro-actions').getByRole('link', { name: width === 1280 ? 'Open today’s edition' : 'Open the app', exact: true }).click();
     await page.locator('#sign-in-email').waitFor();
     await page.goBack();
     await page.getByRole('link', { name: 'Read a sample edition', exact: true }).click();
