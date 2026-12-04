@@ -134,7 +134,7 @@ try {
         for (const name of ['Today', 'Library', 'Today', 'For you']) {
           const before = requests.length;
           await page.getByRole('link', { name, exact: true }).click();
-          const heading = { Today: 'No stories in this edition', Library: 'Keep a good find', 'For you': 'Find your frequency' }[name];
+          const heading = { Today: 'No stories in this edition', Library: 'Keep a good find', 'For you': 'Your queue is empty.' }[name];
           await page.getByRole('heading', { name: heading }).waitFor();
           assert.deepEqual(requests.slice(before), [], 'Warm navigation fetched data for ' + name);
         }
@@ -148,7 +148,7 @@ try {
     }));
     await page.goto(origin);
     await page.locator('#intro-title').waitFor();
-    assert.equal(await page.locator('script[src="/app.js"]').count(), 0);
+    assert.equal(await page.locator('script[type="module"][src*="/_astro/app."]').count(), 0);
     await page.goto(origin + '/?page=saved');
     await page.locator('#sign-in-email').waitFor();
     assert.equal(page.url(), origin + '/app?page=saved');
@@ -205,6 +205,19 @@ try {
     await page.getByRole('heading', { name: 'Since you last read' }).waitFor();
     await page.locator('.updates-panel .thread-row a').first().click();
     await page.locator('.story-history li:nth-child(2)').waitFor();
+    await page.getByRole('link', { name: 'For you', exact: true }).click();
+    const queue = page.getByRole('navigation', { name: 'Reading queue' });
+    const activeStory = queue.locator('.queue-story[aria-current]');
+    await activeStory.waitFor();
+    const firstStory = await activeStory.getAttribute('href');
+    await page.getByRole('button', { name: /Mark read & continue|Finish edition/ }).click();
+    await queue.locator('summary').waitFor();
+    assert.ok(await queue.locator('details .queue-story').count() >= 1);
+    const resumedStory = await activeStory.count() ? await activeStory.getAttribute('href') : null;
+    assert.notEqual(resumedStory, firstStory);
+    await page.reload();
+    await queue.waitFor();
+    if (resumedStory) assert.equal(await activeStory.getAttribute('href'), resumedStory);
     assert.deepEqual(errors, []);
     await page.close();
   }

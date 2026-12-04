@@ -8,7 +8,7 @@ Choose **Read a sample edition** on the homepage or open `/app?demo=1`. Three hi
 
 For a single offline file, run `npm ci` and `npm run build` and open `dist/Openband-Sample.html`. The CI build artifact includes the same file.
 
-For local development, run `npm ci` and then `npm run dev` from the repository root. Astro opens the reader at `/app?demo=1` with the sample editions. Visit `/` for the homepage. Edit the routes in `src/pages/`, the shared layout in `src/layouts/`, or the reader scripts and styles in `web/` to see changes in your browser. This mode runs entirely with local sample data.
+For local development, run `npm ci` and then `npm run dev` from the repository root. Astro opens the reader at `/app?demo=1` with the sample editions. Visit `/` for the homepage. Edit the routes in `src/pages/`, the shared layout in `src/layouts/`, the React reader components in `src/reader/`, or the styles in `web/` to see changes in your browser. This mode runs entirely with local sample data.
 
 Cloudflare Pages serves the web app and forwards its same-origin `/api/*` requests.
 One Supabase Edge Function handles sign-in, edition publishing, reading, feedback,

@@ -45,10 +45,10 @@ const bootstrap = [
 ].join('\n');
 
 const styles = [...template.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)];
-const scripts = [...template.matchAll(/<script defer src="([^"]+)"><\/script>/g)];
+const scripts = [...template.matchAll(/<script (?:defer|type="module") src="([^"]+)"><\/script>/g)];
 const [css, code] = await Promise.all([
   Promise.all(styles.map(match => inlineStyle(match[1]))),
-  Promise.all(scripts.map(match => read(match[1]))),
+  Promise.all(scripts.map(match => readFile(new URL('../dist' + match[1], import.meta.url), 'utf8'))),
 ]);
 let html = template.replaceAll('/mark.svg', 'data:image/svg+xml;base64,' + mark.toString('base64'));
 for (const [i, match] of styles.entries()) html = html.replace(match[0], () => css[i]);
