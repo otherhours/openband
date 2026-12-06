@@ -100,5 +100,5 @@ export function editionBack(day) {
 export const readingSizes = { compact: 'Compact', standard: 'Standard', large: 'Large' };
 
 export function astronomyPicture(article) {
-  return httpURL(article.url)?.hostname === 'science.nasa.gov' && /^APOD:/i.test(article.title);
+  return httpURL(article.url)?.hostname === 'science.nasa.gov' && String(article.title).slice(0, 5).toUpperCase() === 'APOD:';
 }

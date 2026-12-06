@@ -74,6 +74,22 @@ The Otherhours site uses GitLab CI to deploy to [openband.pages.dev](https://ope
    | `SUPABASE_ACCESS_TOKEN` | Token with permission to read and deploy the project's `daymark` Edge Function |
    | `OPENBAND_MIGRATION_DATABASE_URL` | TLS connection to the project's `postgres` database using a role that owns or can alter the Openband schema and its tables. Use the Supabase direct or pooler URL, percent-encode the password, and include `?sslmode=require` or your supported verification mode. Keep the reader's restricted runtime login in `DAYMARK_DATABASE_URL`. |
 
+### Security findings in merge requests
+
+The required `verify-security-findings` job compares the MR’s GitLab SAST, secret detection and dependency reports with the target branch’s latest successful reports. A new finding at any severity blocks the merge. A failed scan or unreadable report also blocks the check. The project must have **Pipelines must succeed** enabled and **Skipped pipelines are considered successful** disabled.
+
+Fix the finding and push the change to rerun the check. To accept a specific finding for this MR, commit `.gitlab/security-exceptions/<MR-number>.json` with an entry like the one below. Copy the finding ID from the job log and describe the actual risk and mitigation. The exception appears in the MR diff and applies only to that MR. Keep credentials and matched secret values out of the file.
+
+```json
+[
+  {
+    "id": "<exact finding ID>",
+    "reason": "<why accepting this risk is justified>",
+    "mitigation": "<how exposure is limited and what follow-up is planned>"
+  }
+]
+```
+
 ### What a release does
 
 Branch and merge request pipelines scan the code, secrets and dependencies, build the Pages worker and offline sample once, and test the resulting bundle in desktop and mobile Chromium. The browser job records the tested bundle's digest, commit and pipeline. The PostgreSQL jobs exercise the real migration SQL and verify safe retries. These checks run on GitLab-hosted Linux runners.
