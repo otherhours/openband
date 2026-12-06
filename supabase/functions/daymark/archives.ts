@@ -1,3 +1,5 @@
+import { DomUtils, parseDocument } from "npm:htmlparser2@8.0.2";
+
 type Provider = "Archive.today" | "Wayback Machine";
 type Outcome = "miss" | "timeout" | "unavailable";
 export type ArchiveResult =
@@ -238,8 +240,15 @@ async function today(
     160_000,
     true,
   );
-  const title = reply.body.match(/<title\b[^>]*>([^<]*)/i)?.[1].toLowerCase() ??
-    "";
+  const [titleElement] = DomUtils.getElementsByTagName(
+    "title",
+    parseDocument(reply.body).children,
+    true,
+    1,
+  );
+  const title = titleElement
+    ? DomUtils.textContent(titleElement).toLowerCase()
+    : "";
   if (
     reply.headers.get("cf-mitigated") === "challenge" ||
     ["captcha", "just a moment", "access denied"].some((term) =>

@@ -192,8 +192,10 @@ verify-security-findings:
   stage: test
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   needs:
-    - security-target-reports
+    - job: security-target-reports
+      optional: true
     - gitlab-advanced-sast
     - secret_detection
     - dependency-scanning

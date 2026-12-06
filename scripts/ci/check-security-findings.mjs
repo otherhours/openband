@@ -21,15 +21,19 @@ async function readFindings(type, file) {
   return findings(JSON.parse(await readFile(file, 'utf8')), type);
 }
 
-if (process.argv[2] === 'baseline') {
+const baselineJob = process.argv[2] === 'baseline';
+const defaultBranch = process.env.CI_COMMIT_BRANCH && process.env.CI_COMMIT_BRANCH === process.env.CI_DEFAULT_BRANCH;
+if (baselineJob || (defaultBranch && process.env.CI_PIPELINE_SOURCE !== 'merge_request_event')) {
   const baseline = {};
   for (const [job, type, file] of scans) {
     const items = await readFindings(type, file);
     baseline[job] = items.map(item => item.id);
-    console.log(`${job}: ${items.length} target findings`);
+    console.log(`${job}: ${items.length} findings`);
   }
-  await mkdir('.ci', { recursive: true });
-  await writeFile('.ci/security-target.json', JSON.stringify(baseline));
+  if (baselineJob) {
+    await mkdir('.ci', { recursive: true });
+    await writeFile('.ci/security-target.json', JSON.stringify(baseline));
+  }
   process.exit(0);
 }
 
