@@ -152,3 +152,14 @@ deploy-production:
   timeout: 25 minutes
   script:
     - bash scripts/ci/deploy.sh
+
+verify-security-findings:
+  stage: test
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  needs:
+    - gitlab-advanced-sast
+    - secret_detection
+    - dependency-scanning
+  script:
+    - node scripts/ci/check-security-findings.mjs
