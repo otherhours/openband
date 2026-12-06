@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const scans = [
   ['gitlab-advanced-sast', 'sast', 'gl-sast-report.json'],
@@ -17,22 +17,28 @@ function findings(report, type) {
   return report.vulnerabilities;
 }
 
-async function targetReport(job, file) {
-  const env = process.env;
-  const ref = encodeURIComponent(env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME);
-  const url = new URL(`${env.CI_API_V4_URL}/projects/${env.CI_MERGE_REQUEST_TARGET_PROJECT_ID}/jobs/artifacts/${ref}/raw/${file}`);
-  url.searchParams.set('job', job);
-  // Artifact storage can redirect to a signed URL on another host.
-  let response = await fetch(url, { headers: { 'JOB-TOKEN': env.CI_JOB_TOKEN }, redirect: 'manual' });
-  if ([301, 302, 303, 307, 308].includes(response.status)) {
-    const location = new URL(response.headers.get('location'), url);
-    assert.equal(location.protocol, 'https:');
-    response = await fetch(location);
-  }
-  assert(response.ok, `Cannot read target ${job} report (HTTP ${response.status})`);
-  return response.json();
+async function readFindings(type, file) {
+  return findings(JSON.parse(await readFile(file, 'utf8')), type);
 }
 
+if (process.argv[2] === 'baseline') {
+  const baseline = {};
+  for (const [job, type, file] of scans) {
+    const items = await readFindings(type, file);
+    baseline[job] = items.map(item => item.id);
+    console.log(`${job}: ${items.length} target findings`);
+    for (const item of items) {
+      const dep = item.location?.dependency;
+      console.log(item.severity, item.identifiers?.[0]?.name, item.location?.file, item.location?.start_line ?? '',
+        dep ? `${dep.package?.name}@${dep.version}` : '', dep ? item.solution ?? '' : '');
+    }
+  }
+  await mkdir('.ci', { recursive: true });
+  await writeFile('.ci/security-target.json', JSON.stringify(baseline));
+  process.exit(0);
+}
+
+const target = JSON.parse(await readFile('.ci/security-target.json', 'utf8'));
 const iid = process.env.CI_MERGE_REQUEST_IID;
 assert.match(iid ?? '', /^\d+$/, 'Expected a merge request pipeline');
 let exceptions = [];
@@ -52,10 +58,10 @@ for (const exception of exceptions) {
 
 let blocked = 0;
 for (const [job, type, file] of scans) {
-  const current = findings(JSON.parse(await readFile(file, 'utf8')), type);
-  const target = findings(await targetReport(job, file), type);
-  const existing = new Set(target.map(item => item.id));
-  console.log(`${job}: ${target.length} target findings, ${current.length} MR findings`);
+  const current = await readFindings(type, file);
+  assert(Array.isArray(target[job]), `Missing target findings for ${job}`);
+  const existing = new Set(target[job]);
+  console.log(`${job}: ${existing.size} target findings, ${current.length} MR findings`);
   for (const item of current) {
     const status = existing.has(item.id) ? 'existing' : accepted.has(item.id) ? 'documented exception' : 'new';
     if (status === 'new') blocked++;

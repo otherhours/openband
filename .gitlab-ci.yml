@@ -153,11 +153,36 @@ deploy-production:
   script:
     - bash scripts/ci/deploy.sh
 
+security-target-reports:
+  stage: security
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  needs:
+    - project: $CI_MERGE_REQUEST_PROJECT_PATH
+      ref: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME
+      job: gitlab-advanced-sast
+      artifacts: true
+    - project: $CI_MERGE_REQUEST_PROJECT_PATH
+      ref: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME
+      job: secret_detection
+      artifacts: true
+    - project: $CI_MERGE_REQUEST_PROJECT_PATH
+      ref: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME
+      job: dependency-scanning
+      artifacts: true
+  script:
+    - node scripts/ci/check-security-findings.mjs baseline
+  artifacts:
+    access: developer
+    paths: [.ci/security-target.json]
+    expire_in: 1 day
+
 verify-security-findings:
   stage: test
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   needs:
+    - security-target-reports
     - gitlab-advanced-sast
     - secret_detection
     - dependency-scanning
