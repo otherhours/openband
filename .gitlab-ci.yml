@@ -99,6 +99,8 @@ build-pages:
   stage: build
   dependencies: []
   script:
+    # Reject line terminators before Astro's build-time glob matching (CVE-2026-138148).
+    - git ls-files -z | node scripts/ci/check-build-paths.mjs
     - npm --prefix scripts/ci audit --audit-level=high
     - rm -rf dist
     - npm ci --no-audit --no-fund
@@ -153,6 +155,15 @@ deploy-production:
   script:
     - bash scripts/ci/deploy.sh
 
+gitlab-advanced-sast:
+  allow_failure: false
+
+secret_detection:
+  allow_failure: false
+
+dependency-scanning:
+  allow_failure: false
+
 security-target-reports:
   stage: security
   rules:
@@ -172,8 +183,6 @@ security-target-reports:
       artifacts: true
   script:
     - node scripts/ci/check-security-findings.mjs baseline
-    - cd scripts/ci && npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-    - gzip -c package-lock.json | base64 -w 96 | sed 's/^/LOCKFILE /' 
   artifacts:
     access: developer
     paths: [.ci/security-target.json]

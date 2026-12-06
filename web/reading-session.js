@@ -111,10 +111,10 @@
       const url = new URL(href, location.href);
       const isCompanion = (url.origin === location.origin && url.pathname === '/pilot-dart-field-guide.pdf') ||
         url.href.split('#')[0] === window.OpenbandOffline?.guide;
-      const isOriginal = url.protocol === 'https:' && url.origin !== location.origin && /\.pdf$/i.test(url.pathname);
+      const isOriginal = url.protocol === 'https:' && url.origin !== location.origin && url.pathname.toLowerCase().endsWith('.pdf');
       if ((!isCompanion && !isOriginal) || url.username || url.password) return null;
       const page = new URLSearchParams(url.hash.slice(1)).get('page');
-      url.hash = /^\d{1,5}$/.test(page || '') && Number(page) > 0 ? `page=${Number(page)}` : '';
+      url.hash = page?.match(/^[0-9]{1,5}$/) && Number(page) > 0 ? `page=${Number(page)}` : '';
       return url;
     } catch { return null; }
   }

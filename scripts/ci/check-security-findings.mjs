@@ -27,11 +27,6 @@ if (process.argv[2] === 'baseline') {
     const items = await readFindings(type, file);
     baseline[job] = items.map(item => item.id);
     console.log(`${job}: ${items.length} target findings`);
-    for (const item of items) {
-      const dep = item.location?.dependency;
-      console.log(item.severity, item.identifiers?.[0]?.name, item.location?.file, item.location?.start_line ?? '',
-        dep ? `${dep.package?.name}@${dep.version}` : '', dep ? [item.name, ...item.identifiers.map(i => i.value), item.solution].join(' ') : '');
-    }
   }
   await mkdir('.ci', { recursive: true });
   await writeFile('.ci/security-target.json', JSON.stringify(baseline));

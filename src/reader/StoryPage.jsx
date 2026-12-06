@@ -123,7 +123,7 @@ function evidenceLink(source) {
   const guide = offline?.guide || '/pilot-dart-field-guide.pdf';
   const localGuide = pilot && source.url?.split('#')[0] === guide;
   const url = localGuide ? new URL(source.url, location.href) : httpURL(source.url);
-  if (!url || (!localGuide && !/\.pdf$/i.test(url.pathname))) return '';
+  if (!url || (!localGuide && !url.pathname.toLowerCase().endsWith('.pdf'))) return '';
   const page = Number(source.page);
   if (Number.isInteger(page) && page > 0) url.hash = 'page=' + page;
   return (

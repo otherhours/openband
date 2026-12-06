@@ -57,7 +57,10 @@ const UNAVAILABLE = { status: "unavailable" } as const;
 const MISS = { status: "miss" } as const;
 
 function webURL(value: string): URL | null {
-  if (/[\\\r\n\t]/.test(value)) return null;
+  if (
+    value.length > 16_384 ||
+    ["\\", "\r", "\n", "\t"].some((ch) => value.includes(ch))
+  ) return null;
   try {
     const url = new URL(value);
     return (url.protocol === "https:" || url.protocol === "http:") &&
@@ -128,11 +131,11 @@ export function snapshotAddress(value: string): {
   const wayback = WAYBACK_REPLAY_HOSTS.has(url.hostname);
   if (!wayback && !TODAY_HOSTS.has(url.hostname)) return null;
 
-  const dated =
-    (wayback
+  const dated = url.pathname.match(
+    wayback
       ? /^\/web\/\d{14}(?:[a-z_]+)?\/(.+)$/
-      : /^\/(?:\d{8,14}|\d{4}\.\d{2}\.\d{2}(?:-\d{2}\.\d{2}\.\d{2})?)\/(.+)$/)
-      .exec(url.pathname);
+      : /^\/(?:\d{8,14}|\d{4}\.\d{2}\.\d{2}(?:-\d{2}\.\d{2}\.\d{2})?)\/(.+)$/,
+  );
   if (dated) {
     const target = dated[1] + url.search;
     const original = webURL(target) ?? webURL(decode(target));
@@ -143,7 +146,7 @@ export function snapshotAddress(value: string): {
       };
     }
   }
-  const short = /^\/(\w{5,12})\/?$/.exec(url.pathname);
+  const short = url.pathname.match(/^\/(\w{5,12})\/?$/);
   if (!wayback && short && !RESERVED_PATHS.has(short[1].toLowerCase())) {
     return { hosts: TODAY_HOSTS, original: null };
   }
@@ -235,38 +238,33 @@ async function today(
     160_000,
     true,
   );
+  const title = reply.body.match(/<title\b[^>]*>([^<]*)/i)?.[1].toLowerCase() ??
+    "";
   if (
     reply.headers.get("cf-mitigated") === "challenge" ||
-    /<title\b[^>]*>[^<]*(captcha|just a moment|access denied)/i.test(reply.body)
+    ["captcha", "just a moment", "access denied"].some((term) =>
+      title.includes(term)
+    )
   ) {
     return UNAVAILABLE;
   }
   if (reply.status === 404 || reply.status === 410) return MISS;
   if (reply.status !== 200) return UNAVAILABLE;
 
-  // Archive.today issues a short archive URL after resolving /newest/<url>.
-  const short = /^\/(\w{5,12})\/?$/.exec(reply.url.pathname);
-  if (reply.redirects && short && !RESERVED_PATHS.has(short[1].toLowerCase())) {
-    return {
-      status: "found",
-      url: secureURL(reply.url),
-      provider: "Archive.today",
-    };
-  }
-  const dated =
-    /^\/(?:\d{8,14}|\d{4}\.\d{2}\.\d{2}(?:-\d{2}\.\d{2}\.\d{2})?)\/(.+)$/
-      .exec(reply.url.pathname);
-  if (dated && sameTarget(dated[1] + reply.url.search, publisher)) {
-    return {
-      status: "found",
-      url: secureURL(reply.url),
-      provider: "Archive.today",
-    };
+  const url = secureURL(reply.url);
+  const snapshot = snapshotAddress(url);
+  if (
+    snapshot &&
+    (snapshot.original
+      ? sameTarget(snapshot.original, publisher)
+      : reply.redirects > 0)
+  ) {
+    return { status: "found", url, provider: "Archive.today" };
   }
   if (
     reply.url.pathname.startsWith("/newest/") &&
-    /\b(no results found|no snapshots found|no archived pages)\b/i.test(
-      reply.body,
+    reply.body.match(
+      /\b(no results found|no snapshots found|no archived pages)\b/i,
     )
   ) {
     return MISS;
@@ -307,13 +305,14 @@ async function wayback(
   }
   const capture = webURL(closest.url);
   if (!capture || capture.hostname !== "web.archive.org") return UNAVAILABLE;
-  const match = /^\/web\/\d{14}(?:[a-z_]+)?\/(.+)$/.exec(capture.pathname);
-  if (!match || !sameTarget(match[1] + capture.search, publisher)) {
+  const url = secureURL(capture);
+  const snapshot = snapshotAddress(url);
+  if (!snapshot?.original || !sameTarget(snapshot.original, publisher)) {
     return UNAVAILABLE;
   }
   return {
     status: "found",
-    url: secureURL(capture),
+    url,
     provider: "Wayback Machine",
   };
 }

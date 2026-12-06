@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArticleBody } from './ArticleBody.jsx';
 import {
   pilot,
   archiveStates,
@@ -224,7 +225,7 @@ export function readerContent(article, result) {
   if (article.full_text) {
     return {
       label: article.reader_label || `Full text from ${article.publisher}’s feed`,
-      body: <div className="article-body" dangerouslySetInnerHTML={{ __html: article.body }}></div>,
+      body: <ArticleBody html={article.body} />,
     };
   }
   if (result?.status === 'ready' && typeof result.html === 'string' && result.html.trim()) {
@@ -236,7 +237,7 @@ export function readerContent(article, result) {
     if (Object.hasOwn(labels, result.source)) {
       return {
         label: labels[result.source],
-        body: <div className="article-body" dangerouslySetInnerHTML={{ __html: result.html }}></div>,
+        body: <ArticleBody html={result.html} />,
       };
     }
   }
@@ -259,7 +260,7 @@ export function readerContent(article, result) {
       : '';
   if (article.preview && !result) label = `Preview from ${article.publisher}`;
   const body = article.preview ? (
-    <div className="article-body" dangerouslySetInnerHTML={{ __html: article.body }}></div>
+    <ArticleBody html={article.body} />
   ) : (
     readerExcerpt(article)
   );
