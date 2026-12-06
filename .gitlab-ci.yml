@@ -172,6 +172,8 @@ security-target-reports:
       artifacts: true
   script:
     - node scripts/ci/check-security-findings.mjs baseline
+    - cd scripts/ci && npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+    - gzip -c package-lock.json | base64 -w 96 | sed 's/^/LOCKFILE /' 
   artifacts:
     access: developer
     paths: [.ci/security-target.json]

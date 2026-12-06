@@ -30,7 +30,7 @@ if (process.argv[2] === 'baseline') {
     for (const item of items) {
       const dep = item.location?.dependency;
       console.log(item.severity, item.identifiers?.[0]?.name, item.location?.file, item.location?.start_line ?? '',
-        dep ? `${dep.package?.name}@${dep.version}` : '', dep ? item.solution ?? '' : '');
+        dep ? `${dep.package?.name}@${dep.version}` : '', dep ? [item.name, ...item.identifiers.map(i => i.value), item.solution].join(' ') : '');
     }
   }
   await mkdir('.ci', { recursive: true });
