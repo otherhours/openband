@@ -92,6 +92,7 @@
     "packageJson": {
       "dependencies": [
         "npm:astro@7.4.14",
+        "npm:htmlparser2@8.0.2",
         "npm:react-dom@^19.3.1",
         "npm:react@^19.3.1"
       ]

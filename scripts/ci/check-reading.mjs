@@ -116,6 +116,11 @@ try {
           '/api/following': { threads: [], resume: [] },
           '/api/refresh': { status: 'done' },
           '/api/saved': [],
+          '/api/articles/1': {
+            id: 1, title: 'Markup fixture', publisher: 'Test publisher', url: 'https://example.org/story',
+            full_text: true, body: '<p data-extra="unused"><em>Readable text</em>' +
+              '<a href="mailto:reader@example.org">Contact</a><input type="text"></p>',
+          },
         };
         assert.ok(Object.hasOwn(responses, path), path);
         await route.fulfill({ json: responses[path] });
@@ -138,6 +143,12 @@ try {
           await page.getByRole('heading', { name: heading }).waitFor();
           assert.deepEqual(requests.slice(before), [], 'Warm navigation fetched data for ' + name);
         }
+        await page.goto(origin + '/app?article=1');
+        const body = page.locator('.article-body');
+        await body.getByText('Readable text', { exact: true }).waitFor();
+        assert.equal(await body.locator('p > em').count(), 1);
+        assert.equal(await body.locator('input, [data-extra], a[href]').count(), 0);
+        assert.equal(await body.locator('a').innerText(), 'Contact');
       } finally {
         releaseFollowing();
         await page.unroute(origin + '/api/**', signedIn);

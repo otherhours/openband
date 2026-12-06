@@ -99,6 +99,8 @@ build-pages:
   stage: build
   dependencies: []
   script:
+    # Reject line terminators before Astro's build-time glob matching (CVE-2026-138148).
+    - git ls-files -z | node scripts/ci/check-build-paths.mjs
     - npm --prefix scripts/ci audit --audit-level=high
     - rm -rf dist
     - npm ci --no-audit --no-fund
@@ -152,3 +154,50 @@ deploy-production:
   timeout: 25 minutes
   script:
     - bash scripts/ci/deploy.sh
+
+gitlab-advanced-sast:
+  allow_failure: false
+
+secret_detection:
+  allow_failure: false
+
+dependency-scanning:
+  allow_failure: false
+
+security-target-reports:
+  stage: security
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  needs:
+    - project: $CI_MERGE_REQUEST_PROJECT_PATH
+      ref: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME
+      job: gitlab-advanced-sast
+      artifacts: true
+    - project: $CI_MERGE_REQUEST_PROJECT_PATH
+      ref: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME
+      job: secret_detection
+      artifacts: true
+    - project: $CI_MERGE_REQUEST_PROJECT_PATH
+      ref: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME
+      job: dependency-scanning
+      artifacts: true
+  script:
+    - node scripts/ci/check-security-findings.mjs baseline
+  artifacts:
+    access: developer
+    paths: [.ci/security-target.json]
+    expire_in: 1 day
+
+verify-security-findings:
+  stage: test
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  needs:
+    - job: security-target-reports
+      optional: true
+    - gitlab-advanced-sast
+    - secret_detection
+    - dependency-scanning
+  script:
+    - node scripts/ci/check-security-findings.mjs

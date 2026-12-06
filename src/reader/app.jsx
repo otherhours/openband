@@ -31,7 +31,7 @@ const navigation = document.querySelector('#navigation');
 const footerSources = document.querySelector('#footer-sources');
 const toast = document.querySelector('#toast');
 
-let renderToken = 0;
+let renderRevision = 0;
 let toastTimer;
 let refreshPromise;
 let session;
@@ -76,7 +76,8 @@ function invalidate(path) {
       /* Storage is optional. */
     }
   }
-  if (/^(auth\/|feeds(?:\/|$)|topics$|paywalls$|preferences\/)/.test(path)) forgetPreferences();
+  if (path.startsWith('auth/') || path.startsWith('feeds/') || path.startsWith('preferences/') ||
+      ['feeds', 'topics', 'paywalls'].includes(path)) forgetPreferences();
   const progress = path.match(/^articles\/(\d+)\/progress$/);
   for (const key of responses.keys()) {
     if (progress && key !== 'following' && key !== 'articles/' + progress[1]) continue;
@@ -111,9 +112,13 @@ function keep(path, result, ttl) {
   if (responses.size > 48) responses.delete(responses.keys().next().value);
 }
 
+function articleRoute(path) {
+  return path.match(/^articles\/([0-9]{1,20})(\/reader)?$/);
+}
+
 function lifetime(path) {
   if (path === 'edition') return 60_000;
-  if (path.startsWith('edition?') || /^articles\/\d+(\/reader)?$/.test(path)) return 15 * 60_000;
+  if (path.startsWith('edition?') || articleRoute(path)) return 15 * 60_000;
   if (['preferences', 'following', 'saved', 'saved?stories=1'].includes(path) || path.startsWith('threads/'))
     return 60_000;
   if (path === 'refresh') return 30_000;
@@ -122,7 +127,7 @@ function lifetime(path) {
 
 async function api(path, payload, signal) {
   if (pilot) return window.OpenbandPilot.api(path, payload, signal);
-  const reader = /^articles\/\d+\/reader$/.test(path);
+  const reader = Boolean(articleRoute(path)?.[2]);
   const ttl = payload === undefined || reader ? lifetime(path) : 0;
   const revision = cacheRevision;
   const cached = ttl && responses.get(path);
@@ -532,7 +537,7 @@ async function loadPickBatch(day, signal, more = false) {
 // Only quote an explicit first-person account from the displayed review.
 
 function showPerspective(article, content) {
-  if (!content || !/\b(review|hands.on|tested|impressions)\b/i.test(article.title)) return;
+  if (!content || !article.title?.slice(0, 1024).match(/\b(review|hands.on|tested|impressions)\b/i)) return;
   paint(content.parentElement.querySelector('[data-perspective]'), null);
   const body = content.querySelector('.article-body');
   if (!body) return;
@@ -684,7 +689,7 @@ function pageStatus(title, content) {
 async function render(options = {}) {
   if (!session) return;
   window.OpenbandReading?.leave();
-  const token = ++renderToken;
+  const revision = ++renderRevision;
   pageRequest?.abort();
   readerRequest?.abort();
   dial = null;
@@ -702,7 +707,7 @@ async function render(options = {}) {
   if (pageParams().page === 'sign-in') history.replaceState(history.state, '', '/app');
   const params = pageParams();
   navBar(params);
-  const articleId = /^\d+$/.test(params.article) ? params.article : '';
+  const articleId = params.article?.match(/^[0-9]{1,20}$/) ? params.article : '';
   const route = articleId ? 'article' : params.page || (params.story ? 'story' : 'edition');
   const pageNames = {
     picks: 'Your next stories',
@@ -750,7 +755,7 @@ async function render(options = {}) {
   const slowSettings =
     route === 'sources' && !savedSettings
       ? setTimeout(() => {
-          if (token !== renderToken) return;
+          if (revision !== renderRevision) return;
           paint(
             main,
             pageStatus(
@@ -789,7 +794,7 @@ async function render(options = {}) {
     if (personal) {
       const imported = await importDecisions();
       const data = await get(editionPath);
-      if (token !== renderToken) return;
+      if (revision !== renderRevision) return;
       applyEditionDecisions(data.edition, imported);
       const queue = personalQueue(data);
       const resumeKey = storageKey('openband.active.' + queue.day);
@@ -804,7 +809,7 @@ async function render(options = {}) {
         : queue.unread.find((item) => String(item.id) === resume) || queue.unread[0];
       if (selected) {
         displayedArticle = await get('articles/' + selected.id);
-        if (token !== renderToken) return;
+        if (revision !== renderRevision) return;
         params.date = queue.day;
         params.article = String(selected.id);
         history.replaceState(history.state, '', selected.href);
@@ -879,7 +884,7 @@ async function render(options = {}) {
       );
     } else if (params.page === 'sources') {
       const settings = await get('preferences');
-      if (token !== renderToken) return;
+      if (revision !== renderRevision) return;
       lastPreferences = settings;
       if (!pilot) {
         try {
@@ -892,7 +897,7 @@ async function render(options = {}) {
     } else {
       const imported = await importDecisions();
       const data = await get(editionPath);
-      if (token !== renderToken) return;
+      if (revision !== renderRevision) return;
       applyEditionDecisions(data.edition, imported);
       const story = params.story && data.edition?.stories.find((item) => item.id === Number(params.story));
       if (story) {
@@ -905,7 +910,7 @@ async function render(options = {}) {
               },
             )
           : null;
-        if (token !== renderToken) return;
+        if (revision !== renderRevision) return;
         page = <StoryPage decisions={decisions} story={story} edition={data.edition} thread={thread} />;
         if (thread?.following && thread.seen_story_id !== story.id) {
           api(`threads/${thread.id}/seen`, { story_id: story.id }).catch(() =>
@@ -920,7 +925,7 @@ async function render(options = {}) {
         );
       } else page = <TodayPage data={data} dial={prepareEdition(data, params)} decisions={decisions} />;
     }
-    if (token !== renderToken) return;
+    if (revision !== renderRevision) return;
     if (!personal && (articleId || params.story)) recordOpened(params);
     if (!pilot && route === 'edition') {
       try {
@@ -965,7 +970,7 @@ async function render(options = {}) {
       if (image.complete && !image.naturalWidth) remove();
     }
     requestAnimationFrame(() => {
-      if (token !== renderToken) return;
+      if (revision !== renderRevision) return;
       const focus = options.restore?.focus ? document.getElementById(options.restore.focus) : null;
       if (focus) focus.focus({ preventScroll: true });
       else if (options.focus && main.querySelector('.reading-page') && heading) {
@@ -989,9 +994,9 @@ async function render(options = {}) {
       else if (!options.noRefreshCheck) checkRefresh();
     }
     if (displayedArticle && !displayedArticle.full_text && !displayedArticle.preview)
-      loadArticleReader(displayedArticle, token);
+      loadArticleReader(displayedArticle, revision);
   } catch (error) {
-    if (token !== renderToken) return;
+    if (revision !== renderRevision) return;
     const message = controller.signal.aborted ? 'The request took too long.' : error.message;
     if (savedSettings && lastPreferences) {
       paint(main, cachedSources('Showing last loaded settings. Refresh failed.', true));
@@ -1062,7 +1067,7 @@ function refreshDisplay(text) {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function loadArticleReader(article, token) {
+async function loadArticleReader(article, revision) {
   const controller = new AbortController();
   readerRequest = controller;
   const timeout = setTimeout(() => controller.abort(), 45_000);
@@ -1072,7 +1077,7 @@ async function loadArticleReader(article, token) {
     result = await api(path, {}, controller.signal);
     for (let retry = 0; retry < 5 && result?.status === 'pending'; retry++) {
       await pause(1250);
-      if (token !== renderToken || controller.signal.aborted) break;
+      if (revision !== renderRevision || controller.signal.aborted) break;
       result = await api(path, {}, controller.signal);
     }
   } catch {
@@ -1081,7 +1086,7 @@ async function loadArticleReader(article, token) {
     clearTimeout(timeout);
     if (readerRequest === controller) readerRequest = null;
   }
-  if (token !== renderToken) return;
+  if (revision !== renderRevision) return;
 
   const view = main.querySelector(`[data-reader="${article.id}"] .reader-view`);
   if (!view) return;
@@ -1390,7 +1395,7 @@ document.addEventListener('click', async (event) => {
     if (action === 'continue-reader') {
       button.disabled = true;
       button.textContent = 'Loading article…';
-      await loadArticleReader(articles.get(Number(button.dataset.id)), renderToken);
+      await loadArticleReader(articles.get(Number(button.dataset.id)), renderRevision);
       if (button.isConnected) {
         button.disabled = false;
         button.textContent = 'Retry full article';
@@ -1409,10 +1414,10 @@ document.addEventListener('click', async (event) => {
     if (action === 'more-picks') {
       button.disabled = true;
       const day = pageParams().date;
-      const token = renderToken;
+      const revision = renderRevision;
       try {
         await loadPickBatch(day, pageRequest?.signal, true);
-        if (token === renderToken) await render({ focus: true });
+        if (revision === renderRevision) await render({ focus: true });
       } finally {
         button.disabled = false;
       }
@@ -1423,7 +1428,7 @@ document.addEventListener('click', async (event) => {
       const id = Number(button.dataset.id);
       const rating = Number(button.dataset.rating);
       const group = button.closest('fieldset');
-      const token = renderToken;
+      const revision = renderRevision;
       group.disabled = true;
       try {
         await api(`articles/${id}/feedback`, { value: rating, explicit: true });
@@ -1432,7 +1437,7 @@ document.addEventListener('click', async (event) => {
           batch.rated[id] = rating;
           storePickBatch(date, batch);
         }
-        if (token === renderToken) {
+        if (revision === renderRevision) {
           notify('Rating saved.');
           if (article) nav(locationFor({ page: 'picks', date }));
           else await render();
@@ -1444,7 +1449,7 @@ document.addEventListener('click', async (event) => {
     }
     if (action === 'decide') {
       const item = currentItem(button);
-      const token = renderToken;
+      const revision = renderRevision;
       const controls = button
         .closest('.story-reaction, .edition-decisions')
         ?.querySelectorAll('[data-action="decide"]') || [button];
@@ -1454,7 +1459,7 @@ document.addEventListener('click', async (event) => {
         if (button.dataset.value && ![-1, 0, 1].includes(rating))
           throw new Error('Choose a rating to finish this story.');
         await decide(item, button.dataset.value, rating);
-        if (renderToken !== token) return;
+        if (renderRevision !== revision) return;
         const params = pageParams();
         if (button.dataset.next) return nav(button.dataset.next, true);
         if (params.article || params.story)
