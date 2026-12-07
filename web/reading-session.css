@@ -8,7 +8,7 @@
   border: 1px solid var(--line, #677165);
   border-radius: .5rem;
   background: var(--surface, #17241e);
-  color: var(--ink, #f1f0df);
+  color: var(--text, #f1f0df);
 }
 .evidence-viewer::backdrop { background: rgb(8 15 11 / 80%); }
 .evidence-viewer header, .evidence-viewer footer, .evidence-viewer > p { padding: .85rem 1rem; }
