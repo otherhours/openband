@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { decodeXML } from "npm:entities@4.5.0";
 import { XMLParser, XMLValidator } from "npm:fast-xml-parser@5.11.2";
-import { Parser as HTMLParser } from "npm:htmlparser2@8.0.2";
+import { Parser as HTMLParser } from "npm:htmlparser2@12.0.0";
 
 export interface FeedInput {
   name: string;
