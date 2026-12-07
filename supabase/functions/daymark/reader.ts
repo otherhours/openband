@@ -1,4 +1,5 @@
-import { DomUtils, parseDocument } from "npm:htmlparser2@8.0.2";
+import { DomUtils, parseDocument } from "npm:htmlparser2@12.0.0";
+import { hasChildren, isTag, isText } from "npm:domhandler@6.0.1";
 import {
   isArchiveHost,
   sameArchiveTarget,
@@ -112,7 +113,7 @@ function inspect(
       return { originals: [], gated: true };
     }
     let onScreen = parentVisible;
-    if (DomUtils.isTag(node)) {
+    if (isTag(node)) {
       const { attribs, name } = node;
       onScreen = parentVisible && visible(node);
       // Archive replays can retain access metadata from the original site.
@@ -150,12 +151,12 @@ function inspect(
         originals.add(attribs.content ?? "");
       }
     }
-    if (DomUtils.isText(node) && onScreen && GATE_TEXT.test(node.data)) {
+    if (isText(node) && onScreen && GATE_TEXT.test(node.data)) {
       return { originals: [], gated: true };
     }
     if (
-      DomUtils.hasChildren(node) &&
-      !(DomUtils.isTag(node) && nameIsOpaque(node))
+      hasChildren(node) &&
+      !(isTag(node) && nameIsOpaque(node))
     ) {
       for (const child of node.children) {
         stack.push({ node: child, depth: depth + 1, visible: onScreen });
@@ -175,13 +176,13 @@ function extract(document: Document, base: string): string | null {
   const stack: Node[] = [document];
   while (stack.length) {
     const node = stack.pop()!;
-    if (DomUtils.isTag(node)) {
+    if (isTag(node)) {
       const priority = candidatePriority(node);
       if (priority > 0) candidates.push({ tag: node, priority });
     }
-    if (DomUtils.hasChildren(node)) {
+    if (hasChildren(node)) {
       node.children = node.children.filter((child) =>
-        !DomUtils.isTag(child) ||
+        !isTag(child) ||
         (visible(child) && !CHROME_TAGS.has(child.name) &&
           !CHROME_CLASS.test(flags(child)) &&
           !/^(?:navigation|banner|complementary|contentinfo)$/i.test(

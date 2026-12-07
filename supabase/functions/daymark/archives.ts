@@ -1,4 +1,4 @@
-import { DomUtils, parseDocument } from "npm:htmlparser2@8.0.2";
+import { DomUtils, parseDocument } from "npm:htmlparser2@12.0.0";
 
 type Provider = "Archive.today" | "Wayback Machine";
 type Outcome = "miss" | "timeout" | "unavailable";
