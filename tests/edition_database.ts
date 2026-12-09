@@ -67,7 +67,7 @@ try {
     const storyId = "s000000000001";
     const articleId = "read-1";
     await database()`set role daymark_app`;
-    assert.deepEqual(await store.illustratedBookmarks(), []);
+    assert.equal((await store.illustratedBookmarks()).length, 0);
     assert.deepEqual(await store.saveIllustrated(storyId, true), { saved: true });
     assert.deepEqual(await store.saveIllustrated(articleId, true), { saved: true });
     assert.equal(await publishReader(admin, current), true);

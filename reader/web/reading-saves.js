@@ -4,6 +4,8 @@ window.OpenbandSaves = (() => {
   "use strict";
   const localPrefix = "openband.illustrated.saved.v1.";
   const customPrefix = "openband.illustrated.saved-search.v1.";
+  const hexDigits = "0123456789abcdef";
+  const idCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
   let items = new Map();
   const pending = new Set();
   let mode;
@@ -20,13 +22,15 @@ window.OpenbandSaves = (() => {
   }
 
   function validId(id) {
-    return typeof id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(id);
+    return typeof id === "string" && id.length > 0 && id.length <= 80 &&
+      [...id].every(character => idCharacters.includes(character));
   }
 
   function deviceOnly(id) {
     // User-added search results have shorter, locally generated IDs. The
     // production publisher never receives these browser-specific stories.
-    return mode !== "hosted" || /^q[0-9a-f]{1,8}$/.test(id);
+    return mode !== "hosted" || (id.startsWith("q") && id.length >= 2 && id.length <= 9 &&
+      [...id.slice(1)].every(character => hexDigits.includes(character)));
   }
 
   function prefix() {

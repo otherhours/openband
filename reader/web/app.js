@@ -1359,11 +1359,15 @@ function navigate(view) {
   else location.hash = view;
 }
 
-function readingRoute(hash) {
-  const match = /^#(story|compare|read)\/([^/?#]+)(?:\/([^/?#]+))?$/.exec(hash);
-  if (!match) return null;
+const readingSections = new Set(["#story", "#compare", "#read"]);
+
+function readingRoute(fragment) {
+  if (typeof fragment !== "string" || !fragment.startsWith("#")) return null;
+  if (fragment.includes("?") || fragment.includes("#", 1)) return null;
+  const [section, id, article, extra] = fragment.split("/", 4);
+  if (!readingSections.has(section) || !id || article === "" || extra !== undefined) return null;
   try {
-    return {kind: match[1], id: decodeURIComponent(match[2]), article: match[3] && decodeURIComponent(match[3])};
+    return {kind: section.slice(1), id: decodeURIComponent(id), article: article && decodeURIComponent(article)};
   } catch { return null; }
 }
 
@@ -1379,24 +1383,27 @@ const portableHistory = new Map();
 function storeVisit(entry) {
   // Changing only the state preserves portable file:// URLs and their hash history.
   try { history.replaceState({...history.state, openbandVisit: entry}, ""); }
-  catch { portableHistory.set(location.hash, entry); }
+  catch { portableHistory.set(location.href, entry); }
 }
 
 function enterVisit() {
-  const hash = location.hash;
-  let entry = history.state?.openbandVisit || portableHistory.get(hash);
-  if (entry?.hash !== hash || nextReader?.hash === hash) {
-    entry = {key: sessionPrefix + "-" + (++entryNumber), hash};
-    if (nextReader?.hash === hash) {
-      entry.parent = nextReader.parent;
-      entry.section = nextReader.section;
+  const url = location.href;
+  const opener = nextReader?.url === url ? nextReader : null;
+  nextReader = null;
+  // Back and Forward restore the state attached to that specific history entry,
+  // even when several visits share a URL. Older entries already have a key.
+  let entry = history.state?.openbandVisit || portableHistory.get(url);
+  if (opener || !entry) {
+    entry = {key: sessionPrefix + "-" + (++entryNumber)};
+    if (opener) {
+      entry.parent = opener.parent;
+      entry.section = opener.section;
     }
     storeVisit(entry);
   }
-  nextReader = null;
   const place = positions.get(entry.key) || entry.place || {y: 0};
   positions.set(entry.key, place);
-  visit = {entry, place};
+  visit = {entry, place, url};
 }
 
 function rememberOpener(link) {
@@ -1545,9 +1552,9 @@ async function init() {
     const link = event.target.closest("a");
     if (!link || !readingRoute(link.getAttribute("href")) || event.defaultPrevented ||
         event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.target === "_blank") return;
-    if (link.hash === location.hash) return;
+    if (link.href === location.href) return;
     rememberOpener(link);
-    nextReader = {hash: link.hash, parent: location.hash || "#stories", section: state.view};
+    nextReader = {url: link.href, parent: location.hash || "#stories", section: state.view};
     // The browser creates a real history entry for every story, outlet, and related read.
   });
   setupKeyPanel();
@@ -1593,7 +1600,7 @@ async function init() {
   });
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   window.addEventListener("scroll", () => {
-    if (visit?.entry.hash === location.hash && !$("#story-page").hasAttribute("aria-busy")) visit.place.y = window.scrollY;
+    if (visit?.url === location.href && !$("#story-page").hasAttribute("aria-busy")) visit.place.y = window.scrollY;
   }, {passive: true});
 
   let timer;
