@@ -7,33 +7,76 @@ const video = {
   thumbnail: '/illustrated/art/world.webp',
 };
 const first = {
-  id: 'a1', source_id: 'semafor', source: 'Semafor', title: 'Scientists map the night sky',
-  url: 'https://www.semafor.com/article/reader-check', summary: 'Two observatories compared their data.',
-  published, lean_slug: 'center', lean_label: 'Center',
+  id: '1111111111111111', source_id: 'semafor', source: 'Semafor',
+  title: 'NASA announces DART changed the orbit of asteroid Dimorphos',
+  url: 'https://www.semafor.com/article/dart-orbit', published,
+  summary: 'NASA confirmed the DART spacecraft shortened the orbit of asteroid Dimorphos by 32 minutes. Two observatories measured the change after the impact.',
+  lean_slug: 'center', lean_label: 'Center',
 };
 const second = {
-  ...first, id: 'a2', source_id: 'wapo', source: 'The Washington Post',
-  title: 'A new look at the night sky', url: 'https://www.washingtonpost.com/science/reader-check',
+  ...first, id: '2222222222222222', source_id: 'wapo', source: 'The Washington Post',
+  title: 'Chile telescopes track asteroid debris after NASA DART impact',
+  url: 'https://www.washingtonpost.com/science/asteroid-debris',
+  summary: 'Chile’s telescopes recorded the dust plume for six hours after the impact.',
+};
+const repeated = {
+  ...first, id: '3333333333333333', source_id: 'abc', source: 'ABC News',
+  url: 'https://abcnews.go.com/science/asteroid-orbit',
+};
+const followup = {
+  id: 'aaaa000000000001', source_id: 'semafor', source: 'Semafor', published,
+  title: 'How NASA measured the DART impact on asteroid Dimorphos',
+  url: 'https://www.semafor.com/article/measuring-dart',
+  excerpt: 'The observatories tracked the changing intervals between eclipses to measure the new orbital period.',
 };
 const story = {
   id: 's000000000001', title: first.title, title_source: first.source, summary: first.summary,
-  rank: 1, outlet_count: 2, article_count: 2, countries: ['US'], bar: { center: 2 },
-  owners: [['Semafor', 1], ['Nash Holdings', 1]], articles: [first, second],
-  framing: [{ lean_slug: 'center', lean_label: 'Center', count: 2, article: first }],
+  first_published: published, last_published: published, rank: 100, outlet_count: 3, article_count: 3, countries: ['US'], bar: { center: 3 },
+  owners: [['Semafor', 1], ['Nash Holdings', 1], ['Disney', 1]], articles: [first, second, repeated],
+  framing: [{ lean_slug: 'center', lean_label: 'Center', count: 3, article: first }],
+  consensus: { text: first.summary, leans: ['Center'], outlets: [first.source, second.source] },
 };
+const otherTitles = [
+  'Scientists map the night sky from Chile',
+  'NASA opens a new moon laboratory',
+  'Senate votes on a transportation bill',
+  'Microsoft adds new keyboard controls',
+  'Bank announces an interest rate change',
+  'Film festival releases its schedule',
+  'France hosts a summit on Ukraine',
+];
+const otherStories = otherTitles.map((title, i) => {
+  const articles = [first, repeated].map((article, j) => ({
+    ...article, id: (100 + i * 2 + j).toString(16).padStart(16, '0'),
+    title, summary: '', url: new URL('/news/' + (i + 2), article.url).href,
+  }));
+  return {
+    id: 's' + (i + 2).toString(16).padStart(12, '0'), rank: 99 - i,
+    title, title_source: first.source, articles, summary: '', first_published: published, last_published: published,
+    outlet_count: 2, article_count: 2, countries: ['US'], bar: { center: 2 },
+    framing: [], owners: [['Semafor', 1], ['Disney', 1]],
+  };
+});
+const blindspot = otherStories[2];
+Object.assign(blindspot, {
+  blindspot: 'right', camp_counts: { left: 4, center: 1, right: 1 },
+  camp_rates: { left: 0.2, center: 0.125, right: 0.05 },
+  article_count: 6, outlet_count: 6,
+});
 const edition = {
-  meta: { generated: published }, sources: [], stories: [story],
-  reads: [{ ...first, excerpt: first.summary }],
+  meta: { generated: published, pools: { left: 20, center: 8, right: 20 } },
+  sources: [], stories: [story, ...otherStories], reads: [followup],
 };
 
 // Exercise the same production entry point as an authenticated reader. Only
 // private responses and the cross-origin video player use fixtures.
 export async function checkIllustrated(page, origin, width) {
   const responses = {
-    '/api/reader/edition': edition,
     '/api/reader/watch': { channels: [channel], videos: [video] },
     '/api/reader/uploads': { channels: [channel], videos: [video] },
   };
+  const saved = new Map();
+  let currentEdition = edition;
   let signedIn = false;
   let expireNextEdition = false;
   const api = async route => {
@@ -51,6 +94,27 @@ export async function checkIllustrated(page, origin, width) {
       return route.fulfill({ status: 401, json: { error: 'Sign in to view the edition.' } });
     }
     assert.ok(signedIn, 'Reader requested a private edition before sign-in');
+    if (path === '/api/reader/saved') {
+      if (route.request().method() === 'GET') {
+        const rows = [...saved.values()].map(item => ({
+          id: item.id, title: item.title, source: item.title_source || item.source,
+          kind: item.id === story.id ? 'story' : 'article',
+        }));
+        return route.fulfill({ json: rows });
+      }
+      assert.equal(route.request().method(), 'POST');
+      const { id, value } = route.request().postDataJSON();
+      const item = [story, followup].find(candidate => candidate.id === id);
+      assert.ok(item, 'Tried to bookmark an item outside the fixture edition');
+      if (value) saved.set(id, item);
+      else saved.delete(id);
+      return route.fulfill({ json: { saved: value } });
+    }
+    if (path.startsWith('/api/reader/saved/')) {
+      const item = saved.get(path.split('/').pop());
+      return route.fulfill(item ? { json: item } : { status: 404 });
+    }
+    if (path === '/api/reader/edition') return route.fulfill({ json: currentEdition });
     assert.ok(Object.hasOwn(responses, path), 'Unexpected illustrated reader API request: ' + path);
     await route.fulfill({ json: responses[path] });
   };
@@ -69,17 +133,99 @@ export async function checkIllustrated(page, origin, width) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: 'reading-checks/illustrated-' + width + '.png', fullPage: true });
 
+    const lineup = page.locator('.lineup');
+    const headline = lineup.getByRole('link', { name: first.title, exact: true });
+    const reader = page.locator('#story-page');
+    async function backTo(label) {
+      await reader.getByRole('button', { name: 'Back to ' + label, exact: true }).click();
+    }
+    async function expectReader(title) {
+      await reader.getByRole('heading', { level: 1, name: title, exact: true }).waitFor();
+      assert.equal(await page.getByRole('dialog').count(), 0);
+      assert.equal(await page.getByRole('main').count(), 1);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await lineup.getByRole('heading', { name: 'Today’s six', exact: true }).waitFor();
+    const initialRows = lineup.locator('.lineup-row:visible');
+    assert.equal(await initialRows.count(), width === 390 ? 5 : 6);
+    assert.ok(!(await initialRows.allTextContents()).some(text => text.includes(otherTitles[0])),
+      'The first six should span topics ahead of another highly ranked science story');
+    if (width === 390) {
+      assert.ok(!(await initialRows.allTextContents()).some(text => text.includes(first.title)));
+      await lineup.getByText('Up next', { exact: true }).waitFor();
+    }
+    await lineup.getByText('In brief', { exact: true }).waitFor();
+    await lineup.getByText(first.summary, { exact: true }).waitFor();
+    await headline.scrollIntoViewIfNeeded();
+    const lineupScroll = await page.evaluate(() => window.scrollY);
+    await headline.click();
+    await expectReader(first.title);
+    assert.equal(await lineup.isVisible(), false);
+    await reader.getByText(first.summary, { exact: true }).waitFor();
+    assert.equal(await reader.getByRole('link', { name: /Read at Semafor/ }).getAttribute('href'), first.url);
+    assert.ok(await reader.locator('#reader-title').evaluate(el => el === document.activeElement));
+    await page.screenshot({ path: 'reading-checks/illustrated-story-' + width + '.png', fullPage: true });
+    await reader.getByRole('button', { name: 'Save story', exact: true }).click();
+    await reader.getByRole('button', { name: 'Remove saved story', exact: true }).waitFor();
+
+    const related = reader.getByRole('link', { name: new RegExp(followup.title) });
+    await related.click();
+    await expectReader(followup.title);
+    await reader.getByText(followup.excerpt, { exact: true }).waitFor();
+    await reader.getByRole('button', { name: 'Save article', exact: true }).click();
+    await reader.getByRole('button', { name: 'Remove saved article', exact: true }).waitFor();
+    await page.goBack();
+    await expectReader(first.title);
+    await page.goForward();
+    await expectReader(followup.title);
+    await backTo('story');
+    await expectReader(first.title);
+    await backTo('lineup');
+    await reader.waitFor({ state: 'hidden' });
+    assert.ok(await headline.evaluate(el => el === document.activeElement));
+    assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - lineupScroll) <= 1);
+    await lineup.getByRole('button', { name: 'Remove saved story', exact: true }).waitFor();
+
     await page.getByRole('button', { name: 'Flip headline' }).click();
-    await page.getByRole('heading', { name: second.title, exact: true }).waitFor();
-    await page.getByRole('link', { name: 'Compare 2 outlets' }).click();
-    const comparison = page.getByRole('dialog');
-    await comparison.getByRole('heading', { name: first.title }).waitFor();
-    await comparison.getByRole('button', { name: 'Close' }).click();
+    const variant = lineup.getByRole('link', { name: second.title, exact: true });
+    await variant.click();
+    await expectReader(second.title);
+    assert.equal(new URL(page.url()).hash, '#story/' + story.id + '/' + second.id);
+    await reader.getByText(second.summary, { exact: true }).waitFor();
+    await backTo('lineup');
+    await variant.waitFor();
+    assert.ok(await variant.evaluate(el => el === document.activeElement));
+    await lineup.getByRole('link', { name: 'Compare 3 outlets' }).click();
+    await expectReader(first.title);
+    await reader.getByText(/Shared wording.*2 outlets/i).waitFor();
+    const alternate = reader.locator('.headline-group').filter({ hasText: second.title });
+    const source = alternate.getByRole('link', { name: second.source, exact: true });
+    await source.click();
+    await expectReader(second.title);
+    assert.equal(await reader.locator('a[href="' + second.url + '"]').count(), 1);
+    await backTo('comparison');
+    await expectReader(first.title);
+    assert.ok(await source.evaluate(el => el === document.activeElement));
+    await backTo('lineup');
+    await reader.waitFor({ state: 'hidden' });
+
+    await lineup.getByRole('button', { name: /Browse all 8 stories/i }).click();
+    await lineup.getByRole('heading', { name: 'Full edition', exact: true }).waitFor();
+    await lineup.getByRole('heading', { name: otherTitles[0], exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Blindspots', exact: true }).click();
+    const flagged = page.locator('.story-line').filter({ hasText: blindspot.title });
+    await flagged.getByText(/Left 4 of 20.*20%.*Right 1 of 20.*5%/i).waitFor();
 
     await page.getByRole('link', { name: 'Deep reads', exact: true }).click();
     await page.getByRole('button', { name: 'Semafor', exact: true }).click();
-    assert.equal(await page.locator('.desk-entry[open] a.desk-link').getAttribute('href'), first.url);
+    assert.equal(await page.locator('.desk-entry[open] a.desk-link').getAttribute('href'), followup.url);
     assert.equal(await page.locator('.desk').evaluate(el => getComputedStyle(el).getPropertyValue('--desk-ink').trim()), '#244239');
+    const deskArticle = page.locator('.desk-entry[open]').getByRole('link', { name: 'Open in reader' });
+    await deskArticle.click();
+    await expectReader(followup.title);
+    await backTo('deep reads');
+    await deskArticle.waitFor();
+    assert.ok(await deskArticle.evaluate(el => el === document.activeElement));
 
     await page.getByRole('button', { name: 'Watch', exact: true }).click();
     const lead = page.locator('.ob-video-lead');
@@ -88,13 +234,44 @@ export async function checkIllustrated(page, origin, width) {
     const embedded = page.waitForResponse(player);
     await lead.click();
     await (await embedded).finished();
-    const dialog = page.getByRole('dialog', { name: video.title });
-    assert.equal(await dialog.getByRole('link', { name: /Watch on YouTube/ }).getAttribute('href'), youtube);
-    await dialog.getByRole('button', { name: 'Close' }).click();
+    const videoDialog = page.getByRole('dialog', { name: video.title });
+    assert.equal(await videoDialog.getByRole('link', { name: /Watch on YouTube/ }).getAttribute('href'), youtube);
+    await videoDialog.getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     await page.locator('.desk-entry[open]').waitFor();
     await page.locator('summary[aria-label="Edition menu"]').click();
-    assert.equal(await page.getByRole('link', { name: 'Saved articles' }).getAttribute('href'), '/app?page=saved');
+    await page.getByRole('link', { name: /^Saved/ }).click();
+    const savedStory = page.getByRole('link', { name: first.title, exact: true });
+    const savedArticle = page.getByRole('link', { name: followup.title, exact: true });
+    await savedStory.waitFor();
+    await savedArticle.waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Earlier saved articles' }).getAttribute('href'), '/app?page=saved');
+    currentEdition = { ...edition, stories: otherStories, reads: [] };
+    await page.reload();
+    await savedStory.click();
+    await expectReader(first.title);
+    await reader.getByRole('button', { name: 'Remove saved story', exact: true }).click();
+    await reader.getByRole('button', { name: 'Save story', exact: true }).waitFor();
+    await backTo('saved');
+    await savedStory.waitFor({ state: 'hidden' });
+    await savedArticle.click();
+    await expectReader(followup.title);
+    await reader.getByText(followup.excerpt, { exact: true }).waitFor();
+    await backTo('saved');
+    await savedArticle.waitFor();
+    assert.ok(await savedArticle.evaluate(el => el === document.activeElement));
+    await page.goto('about:blank');
+    await page.goto(origin + '/app#read/' + followup.id);
+    await expectReader(followup.title);
+    await backTo('deep reads');
+    await reader.waitFor({ state: 'hidden' });
+    await page.getByRole('heading', { name: 'Deep reads', exact: true }).waitFor();
+    await page.goto('about:blank');
+    await page.goto(origin + '/app#story/no-longer-in-edition');
+    await reader.getByRole('heading', { level: 1, name: /no longer|unavailable/i }).waitFor();
+    await backTo('lineup');
+    await reader.waitFor({ state: 'hidden' });
+    await lineup.waitFor();
     expireNextEdition = true;
     await page.reload();
     await page.locator('#sign-in-email').waitFor();

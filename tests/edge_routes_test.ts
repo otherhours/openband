@@ -157,6 +157,33 @@ Deno.test("illustrated edition and uploads require the owner session", () =>
     }
   }));
 
+Deno.test("illustrated bookmarks require the owner and an existing edition ID", () =>
+  provideServices(async () => {
+    const id = "s000000000001";
+    const url = pages + "/api/reader/saved";
+    const cookie = "__Host-daymark-access=sample.edge.access";
+    const request = (signedIn: boolean, value: unknown, key = id) => new Request(url, {
+      method: "POST", headers: { origin: pages, "content-type": "application/json", ...(signedIn ? { cookie } : {}) },
+      body: JSON.stringify({ id: key, value }),
+    });
+    assert((await onRequest({ request: new Request(url), env })).status === 401);
+    assert((await onRequest({ request: new Request(url + "/" + id), env })).status === 401);
+    assert((await onRequest({ request: request(false, true), env })).status === 401);
+    assert((await onRequest({ request: request(true, "true"), env })).status === 400);
+    assert((await onRequest({ request: request(true, true, "bad/id"), env })).status === 400);
+    const originalSave = store.saveIllustrated;
+    store.saveIllustrated = (key, value) => {
+      assert(key === id);
+      return Promise.resolve({ saved: value });
+    };
+    try {
+      const response = await onRequest({ request: request(true, true), env });
+      assert(response.status === 200 && (await response.json()).saved === true);
+    } finally {
+      store.saveIllustrated = originalSave;
+    }
+  }));
+
 Deno.test("The edition scheduler accepts only a fresh signed refresh request", () =>
   provideServices(async () => {
     const initialEdition = store.edition;

@@ -1,0 +1,20 @@
+.edition-followup {
+  display: grid;
+  gap: .22rem;
+  margin-top: 1rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--border);
+  color: var(--ink);
+  text-decoration: none;
+}
+.edition-followup-credit {
+  color: var(--muted);
+  font: 600 .75rem/1.4 var(--sans);
+}
+.edition-followup strong {
+  font: 620 1rem/1.35 var(--sans);
+}
+.edition-followup:hover strong, .edition-followup:focus-visible strong {
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}

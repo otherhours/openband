@@ -79,6 +79,32 @@
     return fallback;
   }
 
+  function showVideo(event, video, container = event.currentTarget.parentElement) {
+    if (!videoId.test(video.id) || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.button !== 0 || location.protocol === "file:" || typeof window.HTMLDialogElement?.prototype.showModal !== "function") return;
+    event.preventDefault();
+    const dialog = element("dialog", "ob-player");
+    dialog.setAttribute("aria-label", video.title);
+    const top = element("header", "ob-player-head");
+    const close = button("Close", () => dialog.close(), "btn ghost");
+    top.append(element("h3", "", video.title), close);
+    const frame = element("iframe");
+    frame.title = video.title;
+    frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = "strict-origin-when-cross-origin";
+    frame.src = "https://www.youtube-nocookie.com/embed/" + video.id + "?autoplay=1";
+    const external = element("a", "ob-youtube-link", "Watch on YouTube ↗");
+    external.href = "https://www.youtube.com/watch?v=" + video.id;
+    external.target = "_blank";
+    external.rel = "noopener";
+    dialog.append(top, frame, external);
+    container.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.addEventListener("click", e => { if (e.target === dialog) dialog.close(); });
+    dialog.showModal();
+    close.focus();
+  }
+
   function mount(root, options = {}) {
     const hosted = options.hosted === true;
     const staticFeed = options.static ?? Boolean(window.OpenbandStatic || window.OpenbandWatchSnapshot || location.protocol === "file:" || location.hostname.endsWith(".github.io"));
@@ -147,6 +173,7 @@
       if (!preferences.some(c => c.id === id)) preferences.push({ ...channel, enabled });
       page = 0;
       save();
+      window.dispatchEvent(new Event("openband:creators-changed"));
       render();
       refresh();
     }
@@ -172,38 +199,12 @@
       filter.disabled = active.size === 0;
     }
 
-    function showVideo(event, video, href) {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.button !== 0 || location.protocol === "file:" || typeof window.HTMLDialogElement?.prototype.showModal !== "function") return;
-      event.preventDefault();
-      const dialog = element("dialog", "ob-player");
-      dialog.setAttribute("aria-label", video.title);
-      const top = element("header", "ob-player-head");
-      const close = button("Close", () => dialog.close(), "btn ghost");
-      top.append(element("h3", "", video.title), close);
-      const frame = element("iframe");
-      frame.title = video.title;
-      frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-      frame.allowFullscreen = true;
-      frame.referrerPolicy = "strict-origin-when-cross-origin";
-      frame.src = "https://www.youtube-nocookie.com/embed/" + video.id + "?autoplay=1";
-      const external = element("a", "ob-youtube-link", "Watch on YouTube ↗");
-      external.href = href;
-      external.target = "_blank";
-      external.rel = "noopener";
-      dialog.append(top, frame, external);
-      section.append(dialog);
-      dialog.addEventListener("close", () => dialog.remove(), { once: true });
-      dialog.addEventListener("click", e => { if (e.target === dialog) dialog.close(); });
-      dialog.showModal();
-      close.focus();
-    }
-
     function tile(video, index, names) {
       const link = element("a", index === 0 ? "ob-video ob-video-lead" : "ob-video");
       link.href = "https://www.youtube.com/watch?v=" + video.id;
       link.target = "_blank";
       link.rel = "noopener";
-      link.addEventListener("click", event => showVideo(event, video, link.href));
+      link.addEventListener("click", event => showVideo(event, video, section));
       const image = element("div", "ob-video-art");
       const img = element("img");
       img.alt = "";
@@ -360,5 +361,32 @@
     }
     return load();
   }
-  window.OpenbandWatch = { mount };
+  // The related-story catalog uses the same published feed and creator preferences
+  // as Watch. Requests for additional creators are batched once per catalog load.
+  async function relatedFeed(options) {
+    const feed = options.hosted
+      ? await loadPublishedWatch(options.edition)
+      : window.OpenbandWatchSnapshot || await json(options.static ? "watch.json" : "api/watch");
+    const followed = (readSettings() ?? feed.channels).filter(channel => channel.enabled !== false);
+    const enabled = new Set(followed.map(channel => channel.id));
+    const videos = new Map(feed.videos.filter(video => enabled.has(video.channel_id)).map(video => [video.id, video]));
+    if (!options.static) {
+      const preset = new Set(feed.channels.map(channel => channel.id));
+      const extra = followed.map(channel => channel.id).filter(id => !preset.has(id));
+      for (let i = 0; i < extra.length; i += 32) {
+        const url = new URL(new Request(options.hosted ? "/api/reader/uploads" : "api/watch").url);
+        url.searchParams.set("channels", extra.slice(i, i + 32).join(","));
+        try {
+          const uploads = await json(url);
+          for (const video of uploads.videos) if (enabled.has(video.channel_id)) videos.set(video.id, video);
+        } catch (_) { /* A creator outage leaves the published videos available. */ }
+      }
+    }
+    return { videos: [...videos.values()].filter(video => videoId.test(video.id)), channels: followed };
+  }
+
+  window.addEventListener("storage", event => {
+    if (event.key === settingsKey || event.key === null) window.dispatchEvent(new Event("openband:creators-changed"));
+  });
+  window.OpenbandWatch = { mount, relatedFeed, showVideo, duration };
 })();

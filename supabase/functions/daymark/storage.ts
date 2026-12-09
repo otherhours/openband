@@ -234,6 +234,49 @@ export const store = {
     return row.payload;
   },
 
+  async illustratedBookmarks() {
+    return await database()`
+      SELECT id, kind, item->>'title' AS title,
+        coalesce(item->>'title_source', item->>'source') AS source
+      FROM daymark.illustrated_bookmark ORDER BY saved DESC, id`;
+  },
+
+  async illustratedBookmark(id: string) {
+    const [row] = await database()`SELECT item FROM daymark.illustrated_bookmark WHERE id = ${id}`;
+    if (!row) throw new StorageError(404, "Saved item not found.");
+    return row.item;
+  },
+
+  async saveIllustrated(id: string, value: boolean) {
+    const sql = database();
+    if (!value) {
+      await sql`DELETE FROM daymark.illustrated_bookmark WHERE id = ${id}`;
+      return { saved: false };
+    }
+
+    // Only trust items from the published bundle. A repeated save also
+    // succeeds after the original edition has rolled over.
+    const [found] = await sql`
+      WITH candidate AS (
+        SELECT CASE WHEN section.kind = 'story' AND e.news->'meta'->'pools' IS NOT NULL
+          THEN entry.item || jsonb_build_object('camp_pools', e.news->'meta'->'pools')
+          ELSE entry.item END AS item, section.kind
+        FROM daymark.illustrated_edition e
+        CROSS JOIN (VALUES ('stories', 'story'), ('reads', 'article')) AS section(key, kind)
+        CROSS JOIN LATERAL jsonb_array_elements(e.news->section.key) AS entry(item)
+        WHERE e.singleton AND entry.item->>'id' = ${id}
+        LIMIT 1
+      ), inserted AS (
+        INSERT INTO daymark.illustrated_bookmark (id, kind, item)
+        SELECT ${id}, kind, item FROM candidate
+        ON CONFLICT (id) DO NOTHING RETURNING id
+      )
+      SELECT EXISTS(SELECT FROM candidate) OR
+        EXISTS(SELECT FROM daymark.illustrated_bookmark WHERE id = ${id}) AS available`;
+    if (!found.available) throw new StorageError(404, "This item is no longer in the published edition.");
+    return { saved: true };
+  },
+
   async edition(day: string | undefined, today: string) {
     const sql = database();
     const dates = (await sql<{ day: string }[]>`
