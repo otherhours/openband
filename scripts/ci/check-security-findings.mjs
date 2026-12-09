@@ -66,7 +66,8 @@ for (const [job, type, file] of scans) {
     if (status === 'new') blocked++;
     // Never print evidence, matched source or secret values to CI logs.
     const dependency = item.location?.dependency;
-    console.log(status, item.id, item.severity, item.identifiers?.[0]?.name, item.location?.file,
+    const location = item.location?.start_line ? `${item.location.file}:${item.location.start_line}` : item.location?.file;
+    console.log(status, item.id, item.severity, item.identifiers?.[0]?.name, location,
       dependency ? `${dependency.package?.name}@${dependency.version}` : '');
   }
 }
