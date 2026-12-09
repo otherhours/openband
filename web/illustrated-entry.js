@@ -29,6 +29,7 @@ window.addEventListener('pageshow', event => {
 });
 if (typeof BroadcastChannel !== 'undefined') {
   const changes = new BroadcastChannel('openband.reader-changes');
+  window.addEventListener('openband:signed-out', () => changes.postMessage('auth/sign-out'));
   changes.onmessage = event => {
     if (typeof event.data === 'string' && event.data.startsWith('auth/')) location.reload();
   };

@@ -50,7 +50,9 @@ try {
     const edition = (day: number, id: string, stale = false) => {
       const generated = `2026-12-0${day}T12:00:00Z`;
       return readerPayload({
-        meta: { generated }, stories: [{ title: "Lead" }], reads: [{ title: "Read" }], sources: [{ id: "desk" }],
+        meta: { generated, pools: { left: day, center: 1, right: 2 } },
+        stories: [{ id: "s00000000000" + day, title: "Lead", title_source: "BBC News" }],
+        reads: [{ id: "read-" + day, title: "Read", source: "Semafor" }], sources: [{ id: "desk" }],
       }, {
         channels: [{ id: channel }], stale_channels: stale ? [channel] : [],
         videos: [{ id, channel_id: channel, title: "Upload", published: generated }],
@@ -62,11 +64,27 @@ try {
     assert.throws(() => readerPayload({ ...first.news, reads: [] }, first.watch), /valid reads/);
     assert.equal(await publishReader(admin, first), true);
     assert.deepEqual(await store.illustratedEdition("watch"), first.watch);
+    const storyId = "s000000000001";
+    const articleId = "read-1";
+    await database()`set role daymark_app`;
+    assert.deepEqual(await store.illustratedBookmarks(), []);
+    assert.deepEqual(await store.saveIllustrated(storyId, true), { saved: true });
+    assert.deepEqual(await store.saveIllustrated(articleId, true), { saved: true });
     assert.equal(await publishReader(admin, current), true);
     assert.equal(await publishReader(admin, first), false);
     assert.equal(await publishReader(admin, current), false);
     assert.equal(await publishReader(admin, outage), true);
     assert.deepEqual(await store.illustratedEdition("news"), outage.news);
+    assert.deepEqual(await store.saveIllustrated(storyId, true), { saved: true });
+    const bookmarks = await store.illustratedBookmarks();
+    assert.deepEqual(bookmarks.map(b => [b.id, b.kind, b.source]), [
+      [articleId, "article", "Semafor"], [storyId, "story", "BBC News"],
+    ]);
+    assert.equal((await store.illustratedBookmark(storyId)).camp_pools.left, 1);
+    await assert.rejects(() => store.saveIllustrated("missing", true), { status: 404 });
+    assert.deepEqual(await store.saveIllustrated(storyId, false), { saved: false });
+    assert.deepEqual(await store.saveIllustrated(storyId, false), { saved: false });
+    await assert.rejects(() => store.illustratedBookmark(storyId), { status: 404 });
     const watch = await store.illustratedEdition("watch") as typeof outage.watch;
     assert.deepEqual(watch.videos.map(video => video.id), ["seed-video4", "current-id3"]);
     assert.equal(watch.videos[0].thumbnail, "https://i.ytimg.com/vi/seed-video4/mqdefault.jpg");

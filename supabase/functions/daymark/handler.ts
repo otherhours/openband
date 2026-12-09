@@ -302,6 +302,9 @@ function identifier(raw: string): number {
 }
 
 async function getData(path: string, url: URL): Promise<unknown> {
+  if (path === "/api/reader/saved") return await store.illustratedBookmarks();
+  const savedReaderItem = path.match(/^\/api\/reader\/saved\/([a-zA-Z0-9_-]{1,80})$/);
+  if (savedReaderItem) return await store.illustratedBookmark(savedReaderItem[1]);
   if (path === "/api/reader/edition") return await store.illustratedEdition("news");
   if (path === "/api/reader/watch") return await store.illustratedEdition("watch");
   if (path === "/api/reader/channels") {
@@ -354,6 +357,12 @@ async function postData(
   path: string,
   data: Record<string, unknown>,
 ): Promise<[unknown, number?]> {
+  if (path === "/api/reader/saved") {
+    if (typeof data.id !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(data.id) || typeof data.value !== "boolean") {
+      throw new RequestError(400, "Choose an edition item and a bookmark setting.");
+    }
+    return [await store.saveIllustrated(data.id, data.value)];
+  }
   if (path === "/api/refresh") {
     const result = await refresh();
     return [result, result.status === "running" ? 202 : 200];
