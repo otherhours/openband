@@ -94,7 +94,7 @@ def _published(node):
 
 
 def _cache_path(url):
-    return os.path.join(CACHE_DIR, hashlib.sha1(url.encode()).hexdigest() + ".xml")
+    return os.path.join(CACHE_DIR, hashlib.sha256(url.encode()).hexdigest() + ".xml")
 
 
 def fetch_raw(url, max_age=0):
@@ -150,7 +150,7 @@ def parse(data, source):
 
         published = _published(node)
         out.append({
-            "id": hashlib.sha1((source["id"] + "|" + key).encode()).hexdigest()[:16],
+            "id": hashlib.sha256((source["id"] + "|" + key).encode()).hexdigest()[:16],
             "title": title,
             "summary": summary,
             "url": link,

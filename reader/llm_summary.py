@@ -27,7 +27,7 @@ import concurrent.futures as futures
 import hashlib
 import json
 import os
-import random
+import secrets
 import threading
 import time
 
@@ -170,7 +170,7 @@ def _cache_key(members):
     """
     seeds = sorted(members, key=lambda a: (a.get("published_ts") or 0))[:3]
     ident = "|".join(sorted((a.get("url") or a["title"]).lower() for a in seeds))
-    return hashlib.sha1(ident.encode()).hexdigest()[:20]
+    return hashlib.sha256(ident.encode()).hexdigest()[:20]
 
 
 def load_cache():
@@ -258,7 +258,8 @@ def summarize_one(story, model=None, effort="low", name=None, thinking=False):
                 if attempt == RETRY_ATTEMPTS - 1 or not _retryable(last):
                     break
                 # Backoff with jitter so parallel workers don't retry in lockstep.
-                time.sleep(RETRY_BASE_DELAY * (2 ** attempt) + random.uniform(0, 1.5))
+                jitter_seconds = secrets.randbelow(1501) / 1000
+                time.sleep(RETRY_BASE_DELAY * (2 ** attempt) + jitter_seconds)
         else:
             continue
         if not _is_quota(last or ""):

@@ -130,7 +130,7 @@ def to_articles(found, query):
                     "country": row.get("sourcecountry") or "?", "rated": False}
 
         out.append(dict(meta, **{
-            "id": hashlib.sha1(key.encode()).hexdigest()[:16],
+            "id": hashlib.sha256(key.encode()).hexdigest()[:16],
             "title": title,
             "summary": "",
             "url": url,
@@ -171,7 +171,7 @@ def make_story(query, limit=60, timespan="7d", pools=None):
     story = analyze.single_story(articles, pools=pools)
     if story:
         story["added_by"] = query
-        story["id"] = "q" + hashlib.sha1(query.lower().encode()).hexdigest()[:12]
+        story["id"] = "q" + hashlib.sha256(query.lower().encode()).hexdigest()[:12]
     return story, error
 
 

@@ -10,6 +10,8 @@ const BUCKETS = [
 ];
 const LABEL = Object.fromEntries(BUCKETS);
 const READS_KEY = "openband.groundish.reads.v1";
+// The Python API assigns a prefix and twelve hex digits to each edition story.
+const EDITION_STORY_ID = /^[sq][0-9a-f]{12}$/;
 
 const state = { view: "stories", rendered: null, total: 0, meta: null, sources: null, page: 0, epoch: 0, readView: "stories" };
 const $ = (sel) => document.querySelector(sel);
@@ -82,6 +84,7 @@ const Data = {
     const mine = Added.all().find((s) => s.id === id);
     if (mine) return mine;
     if (this.mode !== "server") return this.bundle.stories.find(s => s.id === id) || null;
+    if (!EDITION_STORY_ID.test(id)) return null;
     const edition = state.meta?.generated;
     if (this.detailEdition !== edition) {
       this.detailEdition = edition;
@@ -89,7 +92,7 @@ const Data = {
     }
     const cache = this.details;
     if (!cache.has(id)) {
-      const request = fetch("api/story/" + encodeURIComponent(id)).then(async response => {
+      const request = fetch("api/story/" + encodeURIComponent(id), { mode: "same-origin", redirect: "error" }).then(async response => {
         if (!response.ok) { cache.delete(id); return null; }
         return await response.json();
       }).catch(error => { cache.delete(id); throw error; });
@@ -101,7 +104,9 @@ const Data = {
   /* Mirrors filter_stories() and _slim() in server.py so both modes agree. */
   async stories(params) {
     if (this.mode === "server") {
-      const res = await fetch("api/stories?" + params);
+      const url = new URL("api/stories", window.location.href);
+      for (const [key, value] of params) url.searchParams.append(key, value);
+      const res = await fetch(url, { mode: "same-origin", redirect: "error" });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || "request failed");
       // Stories added by search live in this browser, so they are merged in
@@ -295,14 +300,12 @@ function ratedDomains() {
   const map = {};
   for (const source of sources) {
     for (const url of source.urls || []) {
-      // Plain regex rather than `new URL()`, so this stays verifiable outside a
-      // browser (JavaScriptCore has no URL global).
-      const parsed = /^[a-z]+:\/\/([^/?#]+)/i.exec(url);
-      if (!parsed) continue;
-      let host = parsed[1].toLowerCase().replace(/:\d+$/, "");
-      if (host.includes("news.google.com")) {
-        const found = url.match(/site:([\w.\-]+)/);
-        host = found ? found[1] : "";
+      let feed;
+      try { feed = new URL(url); } catch { continue; }
+      let host = feed.hostname;
+      if (host === "news.google.com") {
+        const terms = (feed.searchParams.get("q") || "").split(/\s+/);
+        host = terms.find(term => term.startsWith("site:"))?.slice(5).toLowerCase() || "";
       }
       host = host.replace(/^(www|rss|feeds?|api|moxie|search|chaski|feedx|m)\./, "");
       if (host && !(host in map)) map[host] = source;
@@ -331,17 +334,16 @@ async function searchNews(query, onStatus = () => {}) {
     await sleep(gap);
   }
 
-  const params = new URLSearchParams({
-    query, mode: "artlist", maxrecords: "60", format: "json",
-    sort: "datedesc", timespan: "7d",
-  });
+  const url = new URL(GDELT_ENDPOINT);
+  url.search = "mode=artlist&maxrecords=60&format=json&sort=datedesc&timespan=7d";
+  url.searchParams.set("query", query);
 
   const attempts = 4;
   for (let attempt = 0; attempt < attempts; attempt++) {
     lastSearchAt = Date.now();
     let res, body;
     try {
-      res = await fetch(GDELT_ENDPOINT + "?" + params);
+      res = await fetch(url, { credentials: "omit", redirect: "error" });
       body = await res.text();
     } catch (err) {
       throw new Error("Could not reach GDELT — check your connection. (" + err.message + ")");
@@ -368,6 +370,15 @@ async function searchNews(query, onStatus = () => {}) {
   return [];
 }
 
+// GDELT uses UTC timestamps in YYYYMMDDTHHMMSSZ format.
+function parseSeenDate(stamp) {
+  if (typeof stamp !== "string" || stamp.length !== 16 || stamp[8] !== "T" || stamp[15] !== "Z") return null;
+  const iso = stamp.slice(0, 4) + "-" + stamp.slice(4, 6) + "-" + stamp.slice(6, 11) +
+    ":" + stamp.slice(11, 13) + ":" + stamp.slice(13, 15) + ".000Z";
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime()) && date.toISOString() === iso ? date : null;
+}
+
 /* Rows -> articles, mirroring to_articles() in gdelt.py. */
 function toArticles(rows, query) {
   const rated = ratedDomains();
@@ -382,12 +393,7 @@ function toArticles(rows, query) {
     const host = (row.domain || "").toLowerCase()
       .replace(/^(www|rss|feeds?|api|moxie|search|chaski|feedx|m)\./, "");
     const source = rated[host];
-    let when = null;
-    const stamp = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(row.seendate || "");
-    if (stamp) {
-      when = new Date(Date.UTC(+stamp[1], +stamp[2] - 1, +stamp[3],
-                               +stamp[4], +stamp[5], +stamp[6]));
-    }
+    const when = parseSeenDate(row.seendate);
     out.push({
       id: url.toLowerCase().slice(-16),
       title, summary: "", url,
@@ -564,10 +570,13 @@ async function writeSummary(storyId) {
   if (!story) throw new Error("story not found");
 
   if (Data.mode === "server") {
+    if (!EDITION_STORY_ID.test(story.id)) throw new Error("The server can only summarize stories in its edition.");
     const res = await fetch("api/summarize", {
       method: "POST",
+      mode: "same-origin",
+      redirect: "error",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: storyId }),
+      body: JSON.stringify({ id: story.id }),
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
