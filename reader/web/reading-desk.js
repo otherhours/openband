@@ -42,7 +42,9 @@
     const arrow = node('span', '', '↗');
     arrow.setAttribute('aria-hidden', 'true');
     link.append(arrow);
-    preview.append(link);
+    const openReader = node('a', 'desk-open', 'Open in reader');
+    openReader.href = '#read/' + encodeURIComponent(article.id);
+    preview.append(openReader, window.OpenbandSaves.button(article), link);
     details.append(summary, preview);
     details.open = open;
     details.addEventListener('toggle', () => {
