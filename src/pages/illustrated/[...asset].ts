@@ -15,13 +15,14 @@ const contentTypes: Record<string, string> = {
 export const getStaticPaths: GetStaticPaths = async () => {
   const root = fileURLToPath(new URL('../../../reader/web/', import.meta.url));
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
-  return entries.filter(entry => entry.isFile() && Object.hasOwn(contentTypes, extname(entry.name)))
+  const assets = entries.filter(entry => entry.isFile() && Object.hasOwn(contentTypes, extname(entry.name)))
     .map(entry => {
       const file = join(entry.parentPath, entry.name);
       return { params: { asset: relative(root, file).split(sep).join('/') }, props: { file } };
     });
+  return [...assets, { params: { asset: 'LICENSE.txt' }, props: { file: join(root, '..', 'LICENSE') } }];
 };
 
-export const GET: APIRoute = async ({ props }) => new Response(await readFile(props.file), {
-  headers: { 'Content-Type': contentTypes[extname(props.file)] },
+export const GET: APIRoute = async ({ params, props }) => new Response(await readFile(props.file), {
+  headers: { 'Content-Type': contentTypes[extname(params.asset!)] },
 });

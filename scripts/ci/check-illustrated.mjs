@@ -35,6 +35,7 @@ export async function checkIllustrated(page, origin, width) {
     '/api/reader/uploads': { channels: [channel], videos: [video] },
   };
   let signedIn = false;
+  let expireNextEdition = false;
   const api = async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/auth/session') {
@@ -44,6 +45,10 @@ export async function checkIllustrated(page, origin, width) {
       assert.equal(route.request().method(), 'POST');
       signedIn = true;
       return route.fulfill({ json: { authenticated: true } });
+    }
+    if (path === '/api/reader/edition' && expireNextEdition) {
+      signedIn = false;
+      return route.fulfill({ status: 401, json: { error: 'Sign in to view the edition.' } });
     }
     assert.ok(signedIn, 'Reader requested a private edition before sign-in');
     assert.ok(Object.hasOwn(responses, path), 'Unexpected illustrated reader API request: ' + path);
@@ -88,6 +93,11 @@ export async function checkIllustrated(page, origin, width) {
     await dialog.getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     await page.locator('.desk-entry[open]').waitFor();
+    await page.locator('summary[aria-label="Edition menu"]').click();
+    assert.equal(await page.getByRole('link', { name: 'Saved articles' }).getAttribute('href'), '/app?page=saved');
+    expireNextEdition = true;
+    await page.reload();
+    await page.locator('#sign-in-email').waitFor();
   } finally {
     await page.unroute(origin + '/api/**', api);
     await page.unroute(player);
