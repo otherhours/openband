@@ -62,7 +62,7 @@ def _slim(story):
     """List view doesn't need every article body -- keep responses small."""
     out = {k: v for k, v in story.items() if k not in ("all_articles", "articles", "framing")}
     out["framing"] = [{"lean_slug": f["lean_slug"], "lean_label": f["lean_label"],
-                       "count": f["count"], "title": f["article"]["title"],
+                       "count": f["count"], "id": f["article"]["id"], "title": f["article"]["title"],
                        "source": f["article"]["source"], "url": f["article"]["url"]}
                       for f in story["framing"]]
     return out
@@ -220,11 +220,11 @@ class Handler(BaseHTTPRequestHandler):
             offset = int(query.get("offset", ["0"])[0])
             page = matched[offset:offset + limit]
             if query.get("layout") == ["edition"]:
-                keys = ("id", "title", "title_source", "outlet_count", "blindspot", "added_by")
+                keys = ("id", "title", "title_source", "outlet_count", "blindspot", "added_by", "camp_counts")
                 rows = [{key: item.get(key) for key in keys} for item in page]
                 if page:
                     rows[0]["framing"] = _slim(page[0])["framing"]
-                    rows[0]["headlines"] = [{"title": a["title"], "source": a["source"]}
+                    rows[0]["headlines"] = [{"id": a["id"], "title": a["title"], "source": a["source"]}
                                             for a in page[0]["articles"]]
             else:
                 rows = [_slim(s) for s in page]
@@ -238,7 +238,7 @@ class Handler(BaseHTTPRequestHandler):
             wanted = path.rsplit("/", 1)[-1]
             for story in data["stories"]:
                 if story["id"] == wanted:
-                    return self._send(200, story)
+                    return self._send(200, {**story, "camp_pools": data["meta"].get("pools")})
             return self._send(404, {"error": "no such story"})
 
         if path == "/api/sources":

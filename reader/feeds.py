@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 import sources
+from feed_text import publisher_paragraphs
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "cache")
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -148,11 +149,13 @@ def parse(data, source):
         if len(summary) > 400:
             summary = summary[:400].rsplit(" ", 1)[0] + "…"
 
+        paragraphs = [] if is_gnews else publisher_paragraphs(node, summary)
         published = _published(node)
         out.append({
             "id": hashlib.sha256((source["id"] + "|" + key).encode()).hexdigest()[:16],
             "title": title,
             "summary": summary,
+            **({"paragraphs": paragraphs} if paragraphs else {}),
             "url": link,
             "published": published.astimezone(timezone.utc).isoformat() if published else None,
             "published_ts": published.timestamp() if published else None,

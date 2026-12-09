@@ -38,6 +38,7 @@ def select_reads(articles, per_publisher=10):
             "title": title,
             "url": url,
             "excerpt": excerpt if excerpt.casefold() != title.casefold() else "",
+            **({"paragraphs": article["paragraphs"]} if article.get("paragraphs") else {}),
             "published": article.get("published"),
         })
     return reads

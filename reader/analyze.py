@@ -43,7 +43,7 @@ def pool_sizes(articles):
     live = defaultdict(set)
     for art in _rated(articles):
         live[_camp(art["lean"])].add(art["source_id"])
-    return {camp: len(live.get(camp, ())) or 1 for camp in ("left", "center", "right")}
+    return {camp: len(live[camp]) for camp in ("left", "center", "right")}
 
 
 def _iso(ts):
@@ -74,11 +74,12 @@ def build_story(articles, indices, pools, now_ts):
     total_outlets = len(outlets)
 
     camp_counts = Counter(_camp(a["lean"]) for a in rated)
-    rates = {camp: camp_counts.get(camp, 0) / pools[camp] for camp in pools}
+    rates = {camp: camp_counts[camp] / size if size else None for camp, size in pools.items()}
 
     def _silent(quiet, loud):
         """Is `quiet` side missing a story the `loud` side is running?"""
-        return (rates[quiet] <= BLINDSPOT_SILENT_RATE
+        return (rates[quiet] is not None and rates[loud] is not None
+                and rates[quiet] <= BLINDSPOT_SILENT_RATE
                 and rates[loud] >= BLINDSPOT_LOUD_RATE
                 and camp_counts.get(loud, 0) >= BLINDSPOT_LOUD_OUTLETS
                 and rates[loud] >= BLINDSPOT_RATIO * max(rates[quiet], 1e-6))
@@ -106,12 +107,16 @@ def build_story(articles, indices, pools, now_ts):
     lead = min(outlets, key=_lead_key)
 
     # How each side titled it -- the actual point of the exercise.
+    # Only the canonical outlet article needs a copy of its longer publisher text.
+    def metadata(article):
+        return {key: value for key, value in article.items() if key != "paragraphs"}
+
     framing = []
     for lean, slug, label in list(sources.BUCKETS) + [(None, "unrated", "Unrated")]:
         side = [a for a in outlets if a.get("lean_slug") == slug]
         if side:
             framing.append({"lean_slug": slug, "lean_label": label,
-                            "count": len(side), "article": side[0]})
+                            "count": len(side), "article": metadata(side[0])})
 
     times = [a["published_ts"] for a in members if a.get("published_ts")]
     first_ts, last_ts = (min(times), max(times)) if times else (None, None)
@@ -142,7 +147,7 @@ def build_story(articles, indices, pools, now_ts):
         "shares": {k: (v / total_outlets if total_outlets else 0) for k, v in bar.items()},
         "added_by": next((a["added_by"] for a in members if a.get("added_by")), None),
         "camp_counts": dict(camp_counts),
-        "camp_rates": {k: round(v, 4) for k, v in rates.items()},
+        "camp_rates": {k: round(v, 4) if v is not None else None for k, v in rates.items()},
         "skew": round(sum(a["lean"] for a in rated) / total, 3) if total else 0,
         "blindspot": blindspot,
         # None, not 0: with no rated outlet there is nothing to report, and 0
@@ -162,7 +167,7 @@ def build_story(articles, indices, pools, now_ts):
         # Unrated outlets have no place on the spectrum, so they sort last.
         "articles": sorted(outlets, key=lambda a: (
             9 if a.get("lean") is None else a["lean"], a["source"])),
-        "all_articles": [articles[i] for i in ranked],
+        "all_articles": [metadata(articles[i]) for i in ranked],
     }
 
 
