@@ -227,6 +227,13 @@ async function writeRating(sql: Transaction, id: number, value: number, explicit
 }
 
 export const store = {
+  async illustratedEdition(part: "news" | "watch"): Promise<unknown> {
+    const sql = database();
+    const [row] = await sql`SELECT ${sql(part)} AS payload FROM daymark.illustrated_edition WHERE singleton`;
+    if (!row) throw new StorageError(503, "The illustrated edition is being prepared. Try again shortly.");
+    return row.payload;
+  },
+
   async edition(day: string | undefined, today: string) {
     const sql = database();
     const dates = (await sql<{ day: string }[]>`

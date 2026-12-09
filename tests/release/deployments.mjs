@@ -10,6 +10,8 @@ process.env.CI_COMMIT_SHA = commit;
 const marker = JSON.stringify({ commit }) + '\n';
 const routes = new Map([
   ['/', ['index.html', 'text/html', '<h1>Edition</h1>']],
+  ['/app', ['app.html', 'text/html', '<h1>Read &amp; Watch</h1>']],
+  ['/classic', ['classic.html', 'text/html', '<h1>Library</h1>']],
   ['/release.json', ['release.json', 'application/json', marker]],
   ['/Openband-Sample', ['Openband-Sample.html', 'text/html', '<h1>Sample</h1>']],
   ['/art/image.webp', ['art/image.webp', 'image/webp', Buffer.from([0, 255, 7])]],
@@ -19,6 +21,7 @@ const build = { commit, files: [...routes.values()].map(([path, , bytes]) => ({
 })).concat([{ path: '_worker.js', sha256: 'x' }]) };
 const session = { enabled: true, authenticated: false };
 let stale = true;
+let readerPolicy = "default-src 'self'; frame-src 'self' https://www.youtube-nocookie.com";
 const server = createServer((req, res) => {
   if (req.url === '/api/auth/session') {
     res.setHeader('Content-Type', 'application/json');
@@ -26,7 +29,8 @@ const server = createServer((req, res) => {
     res.writeHead(405, { Allow: 'GET, POST' });
     return res.end('{"error":"Use GET or POST."}');
   }
-  const route = routes.get(req.url);
+  if (req.url === '/app') res.setHeader('Content-Security-Policy', readerPolicy);
+  const route = routes.get(req.url === '/app?page=saved' ? '/classic' : req.url);
   if (!route) {
     res.writeHead(404);
     return res.end();
@@ -46,6 +50,10 @@ try {
   await verifyDeployment(url, 'backend');
   const verify = () => verifyDeployment(url, 'production', build, { retryDelay: 0 });
   await verify();
+  const originalPolicy = readerPolicy;
+  readerPolicy += ", default-src 'self'; frame-src 'self'";
+  await assert.rejects(verify(), /policy blocks video playback/);
+  readerPolicy = originalPolicy;
   session.enabled = false;
   await assert.rejects(verify(), /Unexpected anonymous session/);
   session.enabled = true;

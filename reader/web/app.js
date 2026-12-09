@@ -27,19 +27,27 @@ const el = (tag, cls, text) => {
 };
 
 
-/* ---------------------------------------------------------------- data source
-   The same front end runs two ways: against the Python API when server.py is
-   serving it, and against a pre-built JSON bundle on GitHub Pages, where there
-   is no server and the browser cannot fetch RSS feeds itself (news sites send
-   no CORS headers). It probes for the API once on load and falls back.
-
-   Every path here is relative, because Pages serves the site from a
-   /<repo-name>/ sub-path where absolute paths would miss. */
+/* Hosted editions use the signed-in Openband API. Local development uses the
+   Python server. Portable editions read an embedded or adjacent JSON bundle. */
 const Data = {
   mode: null,
   bundle: null,
 
+  async loadEdition() {
+    const response = this.mode === "hosted"
+      ? await fetch("/api/reader/edition", { cache: "no-store", mode: "same-origin", redirect: "error" })
+      : await fetch("data/bundle.json", { cache: "no-store" });
+    if (this.mode === "hosted" && response.status === 401) location.search = "?signin=1";
+    if (!response.ok) throw new Error("The edition is unavailable. Please try again shortly.");
+    this.bundle = await response.json();
+  },
+
   async init() {
+    if (document.documentElement.hasAttribute("data-hosted")) {
+      this.mode = "hosted";
+      await this.loadEdition();
+      return this.mode;
+    }
     if (window.OpenbandSnapshot) {
       this.bundle = window.OpenbandSnapshot;
       this.mode = "snapshot";
@@ -53,10 +61,8 @@ const Data = {
         return this.mode;
       }
     } catch (_) { /* no API here — fall through to the static bundle */ }
-    const res = await fetch("data/bundle.json", { cache: "no-store" });
-    if (!res.ok) throw new Error("no API and no data bundle");
-    this.bundle = await res.json();
     this.mode = "static";
+    await this.loadEdition();
     return this.mode;
   },
 
@@ -1205,7 +1211,11 @@ function show(view) {
   else if (watch) {
     const container = el("div");
     root.replaceChildren(container);
-    window.OpenbandWatch.mount(container, {static: Data.mode !== "server"});
+    window.OpenbandWatch.mount(container, {
+      hosted: Data.mode === "hosted",
+      static: Data.mode === "snapshot" || Data.mode === "static",
+      edition: Data.bundle?.meta.generated,
+    });
   } else if (view === "reads") renderDesk().catch(e => { if (state.view === "reads") root.replaceChildren(el("p", "empty", e.message)); });
   else if (view === "sources") renderSources().catch(() => { if (state.view === "sources") root.replaceChildren(el("p", "empty", "The source list is still loading. Try again shortly.")); });
   else if (view === "bias") renderBias();
@@ -1248,16 +1258,41 @@ function route() {
 }
 
 async function init() {
+  $(".skip-link").addEventListener("click", event => {
+    event.preventDefault();
+    $("#main").focus();
+  });
+  if (document.documentElement.hasAttribute("data-hosted")) {
+    for (const item of document.querySelectorAll("[data-account]")) item.hidden = false;
+    $("#signout").addEventListener("click", async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const result = await fetch("/api/auth/sign-out", {
+          method: "POST", mode: "same-origin", redirect: "error",
+          headers: { "Content-Type": "application/json" }, body: "{}",
+        });
+        if (!result.ok && result.status !== 401) throw new Error("Sign-out failed");
+        location.search = "?signin=1";
+      } catch {
+        button.textContent = "Retry sign out";
+        $(".tools").open = true;
+        button.disabled = false;
+      }
+    });
+  }
   try {
     await Data.init();
   } catch (err) {
-    $("#view").appendChild(el("div", "empty", "Could not load story data: " + err.message));
+    const message = el("div", "empty", err.message + " ");
+    const retry = el("button", "btn ghost", "Retry");
+    retry.addEventListener("click", () => location.reload());
+    message.append(retry);
+    $("#view").replaceChildren(message);
     return;
   }
-  if (Data.mode === "static") {
-    // No server to poke, but the CI build may have deployed newer data since
-    // this page loaded — so the button re-fetches the bundle instead.
-    $("#refresh").textContent = "Reload data";
+  if (Data.mode === "static" || Data.mode === "hosted") {
+    $("#refresh").textContent = "Reload edition";
     $("#keybtn").hidden = false;
   }
   if (Data.mode === "snapshot") $("#refresh").hidden = true;
@@ -1285,19 +1320,21 @@ async function init() {
   });
   window.addEventListener("hashchange", route);
   $("#refresh").addEventListener("click", async () => {
-    if (Data.mode === "static") {
+    if (Data.mode === "static" || Data.mode === "hosted") {
       const button = $("#refresh");
       button.disabled = true;
       button.textContent = "Reloading";
       try {
-        const res = await fetch("data/bundle.json?t=" + Date.now(), { cache: "no-store" });
-        Data.bundle = await res.json();
+        await Data.loadEdition();
         state.meta = Data.bundle.meta;
         updateChrome();
         show(state.view);
-      } catch (_) { /* keep whatever is on screen */ }
+      } catch {
+        $("#freshness").textContent = "Couldn’t update. Showing the last loaded edition.";
+        $(".tools").open = true;
+      }
       button.disabled = false;
-      button.textContent = "Reload data";
+      button.textContent = "Reload edition";
       return;
     }
     await fetch("api/refresh", { method: "POST" });

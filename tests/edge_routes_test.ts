@@ -138,6 +138,25 @@ Deno.test("Supabase requests need the proxy credential; cron needs its own secre
     assert(viaPage.status === 401);
   }));
 
+Deno.test("illustrated edition and uploads require the owner session", () =>
+  provideServices(async () => {
+    const read = store.illustratedEdition;
+    store.illustratedEdition = part => Promise.resolve({ part });
+    try {
+      for (const [path, part] of [["edition", "news"], ["watch", "watch"]]) {
+        const url = `${pages}/api/reader/${path}`;
+        const guest = await onRequest({ request: new Request(url), env });
+        assert(guest.status === 401);
+        const owner = await onRequest({
+          request: new Request(url, { headers: { cookie: "__Host-daymark-access=sample.edge.access" } }), env,
+        });
+        assert(owner.status === 200 && (await owner.json()).part === part);
+      }
+    } finally {
+      store.illustratedEdition = read;
+    }
+  }));
+
 Deno.test("The edition scheduler accepts only a fresh signed refresh request", () =>
   provideServices(async () => {
     const initialEdition = store.edition;

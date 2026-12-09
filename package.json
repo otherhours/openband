@@ -2,7 +2,7 @@
   "name": "openband",
   "private": true,
   "scripts": {
-    "dev": "astro dev",
+    "dev": "python3 scripts/dev-pages.py",
     "build": "node scripts/build-pages.mjs && node scripts/build-sample.mjs"
   },
   "devDependencies": {
