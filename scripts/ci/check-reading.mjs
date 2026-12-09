@@ -152,13 +152,17 @@ try {
       };
       await page.route(origin + '/api/**', signedIn);
       const pending = page.waitForRequest(origin + '/api/following');
+      const refreshStatus = page.waitForResponse(origin + '/api/refresh');
       try {
-        await page.goto(origin + '/app?page=edition', { waitUntil: 'domcontentloaded' });
+        // The default URL now opens Read & Watch. This original headline view
+        // still performs the legacy edition's initial refresh-status check.
+        await page.goto(origin + '/app?view=front-page', { waitUntil: 'domcontentloaded' });
         await pending;
         await page.getByRole('heading', { name: 'No stories in this edition' }).waitFor({ timeout: 5000 });
         const followingResponse = page.waitForResponse(origin + '/api/following');
         releaseFollowing();
         await (await followingResponse).finished();
+        await (await refreshStatus).finished();
         await page.getByRole('link', { name: 'Library', exact: true }).click();
         await page.getByRole('heading', { name: 'Keep a good find' }).waitFor();
         for (const name of ['For you', 'Library', 'For you']) {
