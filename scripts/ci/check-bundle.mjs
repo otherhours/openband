@@ -8,9 +8,18 @@ for (const file of ['style.css', 'mark.svg', '_headers', '_routes.json']) {
   assert.deepEqual(await readFile(join(output, file)), await readFile(join('web', file)), file);
 }
 assert.match(await readFile(join(output, 'index.html'), 'utf8'), /Read a sample edition/);
-assert.match(await readFile(join(output, 'app.html'), 'utf8'), /<script type="module" src="\/_astro\/[^"]+\.js"/);
+const app = await readFile(join(output, 'app.html'), 'utf8');
+assert.match(app, /<html\b[^>]*\bdata-hosted\b/);
+assert.match(app, /id="read-tab"/);
+assert.match(app, /data-view="watch"/);
+assert.match(app, /href="\/illustrated\/openband\.css"/);
+for (const file of ['app.js', 'reading-desk.css', 'lineup.js', 'watch.js', 'art/science.webp', 'fonts/Geist.woff2']) {
+  assert.deepEqual(await readFile(join(output, 'illustrated', file)), await readFile(join('reader/web', file)), file);
+}
+assert.match(await readFile(join(output, 'classic.html'), 'utf8'), /<script type="module" src="\/_astro\/[^"]+\.js"/);
 const routes = JSON.parse(await readFile(join(output, '_routes.json'), 'utf8'));
 assert.ok(routes.include.includes('/api/*'));
+assert.ok(routes.include.includes('/app'), 'Pages must execute the routing worker on the canonical reader URL');
 const { default: worker } = await import(pathToFileURL(join(output, '_worker.js')));
 const assets = { fetch: () => new Response('edition') };
 const home = await worker.fetch(new Request('https://daymark.test/'), { ASSETS: assets });

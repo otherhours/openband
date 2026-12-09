@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const deploy = fileURLToPath(new URL('../../scripts/ci/deploy.sh', import.meta.url));
-const stages = ['accept', 'target', 'upload-preview', 'check-preview', 'migrate', 'edge', 'check-backend',
+const stages = ['accept', 'target', 'upload-preview', 'check-preview', 'migrate', 'publish-reader', 'edge', 'check-backend',
   'accept', 'upload-production', 'check-production'];
 
 function fixture(t) {
@@ -62,7 +62,7 @@ case "$7" in
   *) exit 2 ;;
 esac
 touch "$WRANGLER_OUTPUT_FILE_PATH"`);
-  stub('bin/deno', 'case " $* " in *" scripts/release/migrate.ts "*) phase migrate ;; *) exit 2 ;; esac');
+  stub('bin/deno', 'case " $* " in *" scripts/release/migrate.ts "*) phase migrate ;; *" scripts/release/publish-reader.ts "*) phase publish-reader ;; *) exit 2 ;; esac');
   stub('bin/supabase', '[ "$*" = "functions deploy daymark --project-ref fixture --use-api" ]; phase edge');
 
   const log = join(root, 'events');
@@ -96,7 +96,7 @@ test('a migration failure stops the release and a retry verifies the artifact an
 
 test('acceptance, preview, backend and production check failures propagate', t => {
   const run = fixture(t);
-  for (const step of ['accept', 'target', 'check-preview', 'edge', 'check-backend', 'upload-production', 'check-production']) {
+  for (const step of ['accept', 'target', 'check-preview', 'publish-reader', 'edge', 'check-backend', 'upload-production', 'check-production']) {
     const failed = run({ FAIL: step });
     assert.equal(failed.status, 23, failed.stderr);
     assert.deepEqual(failed.events, stages.slice(0, stages.indexOf(step) + 1));

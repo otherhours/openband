@@ -9,10 +9,11 @@
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="openband.css">
 <link rel="stylesheet" href="watch.css">
+<link rel="stylesheet" href="reading-desk.css">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 </head>
 <body>
-<a class="skip-link" href="#main" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to content</a>
+<a class="skip-link" href="#main">Skip to content</a>
 <header class="topbar" id="tabs">
   <div class="wrap topbar-inner">
     <a class="wordmark" href="#stories" aria-label="Openband lineup"><img src="mark.svg" width="34" height="34" alt=""><span>Openband</span></a>
@@ -23,10 +24,12 @@
     <details class="tools">
       <summary aria-label="Edition menu"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg><span>Menu</span></summary>
       <div class="tool-menu">
+        <a href="/app?page=saved" data-account hidden>Saved articles</a>
         <a href="#sources">Sources</a><a href="#bias">Reading history</a><a href="#about">Method</a>
         <button id="addbtn" type="button">Find a story</button>
         <button id="keybtn" type="button" hidden>Summary settings</button>
         <button id="refresh" type="button">Refresh feeds</button>
+        <button id="signout" type="button" data-account hidden>Sign out</button>
         <span id="freshness"></span>
       </div>
     </details>

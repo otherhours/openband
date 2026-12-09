@@ -78,6 +78,10 @@ scan-dependencies:
 
 verify-edge:
   stage: test
+  rules: &software_checks
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_PIPELINE_SCHEDULE_DESCRIPTION == "Publish Read & Watch"'
+      when: never
+    - when: on_success
   dependencies: []
   image:
     name: denoland/deno:2.9.8
@@ -121,7 +125,23 @@ reader-preview:
     paths: [reader/docs/Openband-Groundish.html]
     expire_in: 2 weeks
 
+gather-reader-edition:
+  stage: build
+  image: python:3.12-slim-bookworm
+  dependencies: []
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: [reader/**/*, scripts/release/publish-reader.ts, .gitlab-ci.yml]
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PIPELINE_SOURCE == "push" || ($CI_PIPELINE_SOURCE == "schedule" && $CI_PIPELINE_SCHEDULE_DESCRIPTION == "Publish Read & Watch"))'
+  script:
+    - python3 reader/build_static.py --edition-data .ci/reader
+  artifacts:
+    access: developer
+    paths: [.ci/reader/edition.json, .ci/reader/watch.json]
+    expire_in: 2 days
+
 build-pages:
+  rules: *software_checks
   stage: build
   dependencies: []
   script:
@@ -139,6 +159,7 @@ build-pages:
     expire_in: 2 weeks
 
 verify-reading:
+  rules: *software_checks
   stage: test
   dependencies: [build-pages]
   image: mcr.microsoft.com/playwright:v1.56.1-noble
@@ -155,6 +176,7 @@ verify-reading:
     expire_in: 2 weeks
 
 verify-release:
+  rules: *software_checks
   stage: test
   dependencies: []
   script:
@@ -171,7 +193,7 @@ deploy-production:
   stage: deploy
   rules:
     - if: '$CI_PROJECT_ID == "89640545" && $CI_PROJECT_PATH == "otherhours/openband" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main" && $CI_DEFAULT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true"'
-  dependencies: [build-pages, verify-reading]
+  dependencies: [build-pages, verify-reading, gather-reader-edition]
   environment:
     name: production
     url: https://openband.pages.dev
@@ -180,6 +202,21 @@ deploy-production:
   timeout: 25 minutes
   script:
     - bash scripts/ci/deploy.sh
+
+publish-morning-reader:
+  stage: deploy
+  image:
+    name: denoland/deno:2.9.8
+    entrypoint: [""]
+  rules:
+    - if: '$CI_PROJECT_ID == "89640545" && $CI_PROJECT_PATH == "otherhours/openband" && $CI_COMMIT_BRANCH == "main" && $CI_DEFAULT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE == "schedule" && $CI_PIPELINE_SCHEDULE_DESCRIPTION == "Publish Read & Watch"'
+  dependencies: [gather-reader-edition]
+  environment:
+    name: production
+    action: access
+  resource_group: openband-production
+  script:
+    - deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json
 
 gitlab-advanced-sast:
   allow_failure: false

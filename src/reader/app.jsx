@@ -186,6 +186,10 @@ function notify(message) {
 }
 
 function nav(url, detail = false, restore = null) {
+  if (!pilot && url === '/app') {
+    location.assign('/app');
+    return;
+  }
   const previous = offline ? location.hash || locationFor() : location.pathname + location.search;
   if (url === previous) return;
   window.OpenbandReading?.leave();
@@ -287,6 +291,7 @@ async function loadSession() {
 }
 
 function SignInPage({ message }) {
+  const illustrated = pageParams().signin === '1';
   return (
     <section className="sign-in-page" aria-labelledby="auth-title">
       <div className="sign-in-art cover-receiver" aria-hidden="true"></div>
@@ -295,9 +300,9 @@ function SignInPage({ message }) {
           <span className="signal-bars" aria-hidden="true"></span>Personal receiver
         </div>
         <h1 id="auth-title">
-          Tune <em>in.</em>
+          {illustrated ? <>Read <em>&amp; Watch.</em></> : <>Tune <em>in.</em></>}
         </h1>
-        <p className="quiet">Sign in for your daily edition.</p>
+        <p className="quiet">{illustrated ? 'Sign in for today’s stories, deep reads, and creator videos.' : 'Sign in for your daily edition.'}</p>
         <form id="sign-in" className="sign-in-form" action="/api/auth/sign-in" method="post">
           <label htmlFor="sign-in-email">Email</label>
           <input
@@ -688,6 +693,10 @@ function pageStatus(title, content) {
 
 async function render(options = {}) {
   if (!session) return;
+  if (!pilot && session.authenticated && pageParams().signin === '1') {
+    location.replace('/app' + location.hash);
+    return;
+  }
   window.OpenbandReading?.leave();
   const revision = ++renderRevision;
   pageRequest?.abort();

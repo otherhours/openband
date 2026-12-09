@@ -7,6 +7,7 @@ import { fetchFeed, normalizeURL } from "./feeds.ts";
 import { readPublicArticle } from "./reader.ts";
 import { database, StorageError, store, TOPICS, withDatabase } from "./storage.ts";
 import type { Article, JobState } from "./storage.ts";
+import { resolveWatchChannel, WatchError, watchUploads } from "./watch.ts";
 
 import {
   followingList,
@@ -301,6 +302,12 @@ function identifier(raw: string): number {
 }
 
 async function getData(path: string, url: URL): Promise<unknown> {
+  if (path === "/api/reader/edition") return await store.illustratedEdition("news");
+  if (path === "/api/reader/watch") return await store.illustratedEdition("watch");
+  if (path === "/api/reader/channels") {
+    return { channel: await resolveWatchChannel(url.searchParams.get("ref")) };
+  }
+  if (path === "/api/reader/uploads") return await watchUploads(url.searchParams.get("channels"));
   if (path === "/api/edition") {
     return await store.edition(
       issueDate(url.searchParams.get("date")),
@@ -586,7 +593,7 @@ async function handleRequest(request: Request): Promise<Response> {
   } catch (error) {
     if (
       error instanceof RequestError || error instanceof AuthError ||
-      error instanceof StorageError
+      error instanceof StorageError || error instanceof WatchError
     ) {
       return response({ error: error.message }, error.status, cookies);
     }

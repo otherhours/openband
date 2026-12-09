@@ -1,13 +1,17 @@
 ---
-import Paper from '../layouts/Paper.astro';
+import source from '../../reader/web/index.html?raw';
+
+// Use the same document as the Python and portable editions. Relative asset
+// links need a namespace because the public reader is served at /app.
+const localFeeds = import.meta.env.DEV && Boolean(process.env.OPENBAND_LOCAL_READER);
+let html = source.trim().replace(/^<!doctype html>\s*/i, '').replace(
+  /\b(href|src)="([a-z][\w.-]*\.(?:css|js|svg))"/g,
+  '$1="/illustrated/$2"',
+);
+if (!localFeeds) {
+  html = html.replace('<html lang="en">', '<html lang="en" data-hosted>')
+    .replace('<script src="/illustrated/app.js"></script>', '<script type="module" src="/illustrated-entry.js"></script>');
+}
 ---
-<Paper reader>
-  <Fragment slot="head">
-    <link is:inline rel="stylesheet" href="/reading-session.css">
-    <script is:inline defer src="/pilot.js"></script>
-    <script is:inline defer src="/reading-session.js"></script>
-    <script>import "../reader/app.jsx";</script>
-  </Fragment>
-  <p class="quiet page-loading">Opening your edition…</p>
-  <a slot="footer" id="footer-sources" href="/app?page=sources" data-nav hidden>Manage sources</a>
-</Paper>
+<!DOCTYPE html>
+<Fragment set:html={html} />

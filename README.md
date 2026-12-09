@@ -1,10 +1,10 @@
 # Openband
 
-Openband is a personal daily paper by Otherhours. Read the morning briefing, open the reporting and evidence behind a lead, and follow a story into future editions. Longer features come from a separate four-week pool of full-feed articles. Each dated edition has a finish line.
+Openband is a daily news and video reader by Otherhours. Sign in at [Openband Read & Watch](https://openband.pages.dev/app) to compare coverage, read individual publisher pieces, and watch recent uploads from your creators.
 
-### Try the illustrated reader
+### Read & Watch
 
-The [Read & Watch reader](reader/README.md) groups reporting into six-story sets, compares publisher headlines and tracks new uploads from followed YouTube creators. Start it from the repository root with `python3 reader/server.py 4398` and open [the lineup](http://127.0.0.1:4398/#stories).
+The [illustrated reader](reader/README.md) groups reporting into six-story sets. Deep reads collects articles from The Washington Post, The Wall Street Journal and Semafor. Watch opens creator uploads in the reader. The existing library and earlier article links remain available. For a local edition from live feeds, run `python3 reader/server.py 4398` from the repository root and open [the lineup](http://127.0.0.1:4398/#stories).
 
 In a merge request pipeline, run the manual **reader-preview** job to build a standalone edition from the latest feeds. Download its **Openband-Groundish.html** artifact and open it in a browser.
 
@@ -14,14 +14,14 @@ Choose **Read a sample edition** on the homepage or open `/app?demo=1`. Three hi
 
 For a single offline file, run `npm ci` and `npm run build` and open `dist/Openband-Sample.html`. The CI build artifact includes the same file.
 
-For local development, run `npm ci` and then `npm run dev` from the repository root. Astro opens the reader at `/app?demo=1` with the sample editions. Visit `/` for the homepage. Edit the routes in `src/pages/`, the shared layout in `src/layouts/`, the React reader components in `src/reader/`, or the styles in `web/` to see changes in your browser. This mode runs entirely with local sample data.
+For local development, install Python 3 and the Node dependencies with `npm ci`, then run `npm run dev`. This starts Astro with the local Python feed server. Open `/app` for Read & Watch, `/` for the homepage, or `/app?demo=1` for the offline sample editions. The first live edition can take a minute to gather feeds. Edit the illustrated interface in `reader/web/`.
 
 Cloudflare Pages serves the web app and forwards its same-origin `/api/*` requests.
 One Supabase Edge Function handles sign-in, edition publishing, reading, feedback,
 bookmarks, and archive lookup. PostgreSQL keeps editions and job status in the
 private `daymark` schema. The browser uses secure, HTTP-only sign-in cookies.
 
-The reader opens articles inside Openband. It uses full feed text first and can
+The original article and library views open articles inside Openband. They use full feed text first and can
 load readable text from a public publisher page or an existing public snapshot.
 Sources listed for archive lookup are checked as their articles open. If the
 reader cannot load the full text, the feed excerpt and alternative coverage
@@ -104,14 +104,18 @@ A push to protected `main` in `otherhours/openband` runs one serialized producti
 
 1. Verify the accepted artifact, current Git head and provider targets.
 2. Upload the bundle to a Cloudflare preview and verify the served files against the build.
-3. Apply pending Openband migrations and deploy the `daymark` Edge Function. Check the signed-out session through the live Pages proxy.
+3. Apply pending Openband migrations, publish the gathered Read & Watch edition, and deploy the `daymark` Edge Function. Check the signed-out session through the live Pages proxy.
 4. Upload the same bundle to the Pages production branch. Check the live assets, release commit and API session at [openband.pages.dev](https://openband.pages.dev/).
 
 The first release checks the existing private schema before recording new migrations in `daymark.release_migration`. Each migration and its checksum commit together. Later releases skip previously applied files and stop if history differs. Other applications in the shared Supabase project keep their own migration history. If a step fails, inspect the failed job and retry it while its commit is still the head of `main`. An already committed database migration stays applied if a later provider step fails.
 
-The production gate is specific to the Otherhours repository and Pages project. To host a separate installation manually, build with `npm ci` and `npm run build`. Upload the **contents of** `dist/` to your Pages project using Direct Upload. The bundled `_worker.js` handles the same-origin API proxy. Set the Pages bindings above, then open the assigned HTTPS URL, sign in and select **Refresh** to publish the first edition.
+The production gate is specific to the Otherhours repository and Pages project. For a separate installation, build with `npm ci` and `npm run build`, apply the migrations, deploy the Edge Function, and configure the Pages bindings above. Generate the first edition with `python3 reader/build_static.py --edition-data .ci/reader` and run `deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json` with the database URL and project reference configured. Upload the contents of `dist/` to Pages and sign in at `/app`.
 
 ## 3. Schedule the morning edition
+
+The GitLab schedule **Publish Read & Watch** runs against the protected `main` branch at `0 6 * * *` in `America/New_York`. It gathers publisher feeds and YouTube uploads and publishes them together in the private `daymark.illustrated_edition` table. The application reads the last successful edition if a refresh fails. Production releases also gather and publish an edition before promoting the new Pages build.
+
+The original paper and its edition history use a separate Supabase morning job.
 
 Set `daymark.config` key `project_url` to the Supabase project HTTPS URL. Store
 the same `DAYMARK_CRON_SECRET` value in Supabase Vault as `daymark_cron`, then

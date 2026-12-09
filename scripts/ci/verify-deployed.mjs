@@ -29,12 +29,19 @@ async function request(origin, path, method, signal) {
   });
 }
 
-async function verifyAsset(origin, { path, sha256 }, signal) {
-  const response = await request(origin, assetPath(path), 'GET', signal);
+async function verifyAsset(origin, { path, sha256 }, signal, servedPath = assetPath(path)) {
+  const response = await request(origin, servedPath, 'GET', signal);
   if (response.status !== 200) throw new Error(path + ' returned HTTP ' + response.status);
   const expectedTypes = mimeTypes[extname(path)];
   if (expectedTypes && !expectedTypes.includes(contentType(response))) {
     throw new Error(path + ' was served as ' + contentType(response));
+  }
+  if (path === 'app.html') {
+    const policies = (response.headers.get('content-security-policy') || '').split(',');
+    for (const policy of policies) {
+      const frames = policy.split(';').map(rule => rule.trim().split(/\s+/)).find(rule => rule[0] === 'frame-src');
+      if (!frames?.includes('https://www.youtube-nocookie.com')) throw new Error('The live reader policy blocks video playback');
+    }
   }
   const digest = createHash('sha256').update(new Uint8Array(await response.arrayBuffer())).digest('hex');
   if (digest !== sha256) throw new Error(path + ' differs from the accepted build');
@@ -89,6 +96,8 @@ export async function verifyDeployment(origin, environment, build, {
       for (let i = 0; i < assets.length; i += 6) {
         await Promise.all(assets.slice(i, i + 6).map(file => verifyAsset(origin, file, signal)));
       }
+      const classic = assets.find(asset => asset.path === 'classic.html');
+      if (classic) await verifyAsset(origin, classic, signal, '/app?page=saved');
       await verifyEdge(origin, environment, signal);
       console.log('Verified ' + environment + ' API at ' + origin.origin +
         (marker ? ' and ' + (assets.length + 1) + ' public files for ' + build.commit : ''));

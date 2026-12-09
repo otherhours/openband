@@ -2,11 +2,11 @@
 
     python3 build_static.py [max_age_seconds]
 """
+import argparse
 import concurrent.futures
 import http.client
 import json
 import shutil
-import sys
 import time
 from pathlib import Path
 from urllib.request import urlopen
@@ -71,22 +71,34 @@ def store_thumbnail(video):
 
 
 def main():
-
-    max_age = int(sys.argv[1]) if len(sys.argv) > 1 else 900
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("max_age", nargs="?", type=int, default=900)
+    parser.add_argument("--edition-data", type=Path, metavar="DIRECTORY",
+                        help="write the two hosted edition JSON files")
+    args = parser.parse_args()
+    max_age = args.max_age
     payload = pipeline.load()
     if not payload or (time.time() - Path(pipeline.OUT).stat().st_mtime) > max_age:
         payload = pipeline.run(max_age=max_age)
+
+    bundle = build(payload)
+    watch = watch_feed.get_watch(None)
+    if args.edition_data:
+        directory = args.edition_data
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, value in (("edition.json", bundle), ("watch.json", watch)):
+            (directory / name).write_text(json.dumps(value, separators=(",", ":")), encoding="utf-8")
+        print(f"{len(bundle['stories'])} grouped stories, {len(bundle['reads'])} deep reads, "
+              f"{len(watch['videos'])} creator uploads")
+        return
 
     shutil.copytree(WEB, DOCS, dirs_exist_ok=True)
     shutil.copy2(ROOT / "LICENSE", DOCS / "LICENSE")
     (DOCS / ".nojekyll").touch()
     (DOCS / "data").mkdir(exist_ok=True)
 
-    bundle = build(payload)
     out = DOCS / "data/bundle.json"
     out.write_text(json.dumps(bundle, separators=(",", ":")), encoding="utf-8")
-    # get_watch keeps the last known uploads when a creator's feed is unavailable.
-    watch = watch_feed.get_watch(None)
     (DOCS / "watch-art").mkdir(exist_ok=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(store_thumbnail, watch["videos"]))

@@ -10,11 +10,18 @@ if (output === root || output === resolve(root, 'web')) {
 }
 await build({ root, outDir: output });
 const proxy = await readFile(resolve(root, 'functions/api/[[path]].js'), 'utf8');
+const readerRoute = await readFile(resolve(root, 'scripts/reader-route.mjs'), 'utf8');
 await writeFile(resolve(output, '_worker.js'), `${proxy}
+${readerRoute}
 export default {
   fetch(request, env) {
-    if (new URL(request.url).pathname.startsWith('/api/')) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
       return onRequest({ request, env });
+    }
+    if (classicReaderRoute(url)) {
+      url.pathname = '/classic';
+      return env.ASSETS.fetch(new Request(url, request));
     }
     return env.ASSETS.fetch(request);
   },

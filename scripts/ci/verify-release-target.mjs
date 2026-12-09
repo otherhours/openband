@@ -4,7 +4,8 @@ import { pathToFileURL } from 'node:url';
 const pagesProject = 'openband';
 const safeOptions = new Set(['sslmode', 'application_name', 'connect_timeout']);
 
-function checkMigrationTarget(raw, ref) {
+export function checkMigrationTarget(raw, ref) {
+  if (!/^[a-z0-9]{20}$/.test(ref || '')) throw new Error('Set SUPABASE_PROJECT_REF to the production project reference.');
   const invalid = 'OPENBAND_MIGRATION_DATABASE_URL must identify the configured Supabase project, the postgres database, and an explicit TLS mode.';
   let url;
   let user;
@@ -48,7 +49,6 @@ async function getMetadata(url, token, fetcher) {
 
 export async function verifyReleaseTarget(env, fetcher = fetch) {
   const ref = env.SUPABASE_PROJECT_REF;
-  if (!/^[a-z0-9]{20}$/.test(ref || '')) throw new Error('Set SUPABASE_PROJECT_REF to the production project reference.');
   checkMigrationTarget(env.OPENBAND_MIGRATION_DATABASE_URL, ref);
 
   const account = env.CLOUDFLARE_ACCOUNT_ID;

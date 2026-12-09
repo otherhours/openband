@@ -5,6 +5,7 @@
   const videoId = /^[\w-]{11}$/;
   const settingsKey = "openband.watch.creators.v1";
   const pageSize = 8;
+  let publishedEdition, publishedWatch;
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -21,9 +22,21 @@
   }
 
   async function json(url) {
-    const response = await fetch(url);
+    const response = await fetch(url, { mode: "same-origin", redirect: "error" });
+    if (response.status === 401 && document.documentElement.hasAttribute("data-hosted")) location.search = "?signin=1";
     if (!response.ok) throw new Error("Feed unavailable");
     return response.json();
+  }
+
+  function loadPublishedWatch(edition) {
+    if (!publishedWatch || publishedEdition !== edition) {
+      publishedEdition = edition;
+      publishedWatch = json("/api/reader/watch").catch(error => {
+        if (publishedEdition === edition) publishedWatch = null;
+        throw error;
+      });
+    }
+    return publishedWatch;
   }
 
   function readSettings() {
@@ -57,6 +70,7 @@
   function thumbnail(video) {
     const fallback = "https://i.ytimg.com/vi/" + video.id + "/hqdefault.jpg";
     const src = video.thumbnail || fallback;
+    if (document.documentElement.hasAttribute("data-hosted") && src.startsWith("watch-art/")) return fallback;
     if (/^data:image\/(?:webp|png|jpeg);base64,/i.test(src)) return src;
     try {
       const url = new URL(src, document.baseURI);
@@ -66,6 +80,7 @@
   }
 
   function mount(root, options = {}) {
+    const hosted = options.hosted === true;
     const staticFeed = options.static ?? Boolean(window.OpenbandStatic || window.OpenbandWatchSnapshot || location.protocol === "file:" || location.hostname.endsWith(".github.io"));
     const section = element("section", "ob-watch");
     root.replaceChildren(section);
@@ -112,6 +127,7 @@
     let uploads = new Map();
     let page = 0;
     let request = 0;
+    let defaultChannels = new Set();
     let ready = false;
     const channelOrder = () => (preferences ?? source).filter(c => c.enabled !== false);
 
@@ -277,17 +293,22 @@
     async function refresh() {
       const revision = ++request;
       if (staticFeed) return;
-      const ids = channelOrder().map(c => c.id);
-      if (!ids.length && preferences !== null) { network.textContent = ""; return; }
+      // The published edition already contains uploads for the default creators.
+      // Fetch only the additional channels this reader follows.
+      const ids = channelOrder().map(c => c.id).filter(id => !defaultChannels.has(id));
+      if (!ids.length && (hosted || preferences !== null)) { network.textContent = ""; return; }
       try {
-        const data = await json("api/watch" + (ids.length ? "?channels=" + encodeURIComponent(ids.join(",")) : ""));
-        if (revision !== request || root.firstElementChild !== section) return;
-        accept(data, true);
-        const stale = data.stale_channels || [];
-        if (stale.length) {
-          const channels = catalog().filter(c => stale.includes(c.id)).map(c => c.name);
-          network.textContent = "Latest uploads unavailable for " + (channels.join(", ") || "some creators") + ".";
-        } else network.textContent = "";
+        const stale = new Set();
+        for (let offset = 0; offset < Math.max(1, ids.length); offset += 32) {
+          const url = new URL(new Request(hosted ? "/api/reader/uploads" : "api/watch").url);
+          if (ids.length) url.searchParams.set("channels", ids.slice(offset, offset + 32).join(","));
+          const data = await json(url);
+          if (revision !== request || root.firstElementChild !== section) return;
+          accept(data, true);
+          for (const id of data.stale_channels || []) stale.add(id);
+        }
+        const channels = catalog().filter(c => stale.has(c.id)).map(c => c.name);
+        network.textContent = stale.size ? "Latest uploads unavailable for " + (channels.join(", ") || "some creators") + "." : "";
       } catch (_) {
         if (revision !== request || root.firstElementChild !== section) return;
         ready = true;
@@ -305,7 +326,12 @@
       add.disabled = true;
       try {
         let channel = catalog().find(c => c.id === ref || c.handle?.toLowerCase() === ref.toLowerCase());
-        if (!channel && !staticFeed) channel = await json("api/watch/channel?ref=" + encodeURIComponent(ref));
+        if (!channel && !staticFeed) {
+          const url = new URL(new Request(hosted ? "/api/reader/channels" : "api/watch/channel").url);
+          url.searchParams.set("ref", ref);
+          const result = await json(url);
+          channel = hosted ? result.channel : result;
+        }
         if (!channelId.test(channel?.id) || !channel.name) throw new Error("Missing channel");
         changeFollows(channel, true);
         input.value = "";
@@ -318,14 +344,16 @@
     async function load() {
       render();
       try {
-        const data = window.OpenbandWatchSnapshot || await json("watch.json");
+        const data = hosted ? await loadPublishedWatch(options.edition) : window.OpenbandWatchSnapshot || await json("watch.json");
         if (root.firstElementChild !== section) return;
         accept(data);
+        if (hosted) defaultChannels = new Set(data.channels.map(channel => channel.id));
       } catch (_) {
-        if (staticFeed && root.firstElementChild === section) {
+        if ((staticFeed || hosted) && root.firstElementChild === section) {
           ready = true;
           network.textContent = "The saved video edition is unavailable.";
           renderFeed();
+          if (!preferences?.length) return;
         }
       }
       if (root.firstElementChild === section) await refresh();

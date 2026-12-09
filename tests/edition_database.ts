@@ -2,6 +2,7 @@
 // SQL, privileges and data conversions used by the deployed Edge Function.
 import assert from "node:assert/strict";
 import postgres from "npm:postgres@3.4.9";
+import { publishReader, readerPayload } from "../scripts/release/publish-reader.ts";
 import { preferFeature, splitThread } from "../scripts/editorial-maintenance.ts";
 import { database, store, withDatabase } from "../supabase/functions/daymark/storage.ts";
 import { publish } from "../supabase/functions/daymark/editor.ts";
@@ -43,6 +44,37 @@ try {
     }
   }
   Deno.env.set("DAYMARK_DATABASE_URL", url);
+  await withDatabase(async () => {
+    await assert.rejects(() => store.illustratedEdition("news"), { status: 503 });
+    const channel = "UC9h8BDcXwkhZtnqoQJ7PggA";
+    const edition = (day: number, id: string, stale = false) => {
+      const generated = `2026-12-0${day}T12:00:00Z`;
+      return readerPayload({
+        meta: { generated }, stories: [{ title: "Lead" }], reads: [{ title: "Read" }], sources: [{ id: "desk" }],
+      }, {
+        channels: [{ id: channel }], stale_channels: stale ? [channel] : [],
+        videos: [{ id, channel_id: channel, title: "Upload", published: generated }],
+      });
+    };
+    const first = edition(1, "initial-id1", true);
+    const current = edition(3, "current-id3");
+    const outage = edition(4, "seed-video4", true);
+    assert.throws(() => readerPayload({ ...first.news, reads: [] }, first.watch), /valid reads/);
+    assert.equal(await publishReader(admin, first), true);
+    assert.deepEqual(await store.illustratedEdition("watch"), first.watch);
+    assert.equal(await publishReader(admin, current), true);
+    assert.equal(await publishReader(admin, first), false);
+    assert.equal(await publishReader(admin, current), false);
+    assert.equal(await publishReader(admin, outage), true);
+    assert.deepEqual(await store.illustratedEdition("news"), outage.news);
+    const watch = await store.illustratedEdition("watch") as typeof outage.watch;
+    assert.deepEqual(watch.videos.map(video => video.id), ["seed-video4", "current-id3"]);
+    assert.equal(watch.videos[0].thumbnail, "https://i.ytimg.com/vi/seed-video4/mqdefault.jpg");
+    const [access] = await admin`
+      SELECT has_table_privilege('daymark_app', 'daymark.illustrated_edition', 'SELECT') AS can_read,
+        has_table_privilege('daymark_app', 'daymark.illustrated_edition', 'UPDATE') AS can_write`;
+    assert.ok(access.can_read && !access.can_write);
+  });
   await withDatabase(async () => {
     const sql = database();
     // A request holding its only connection must not block another reader.

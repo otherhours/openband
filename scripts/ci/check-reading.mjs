@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkIllustrated } from './check-illustrated.mjs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -11,8 +12,31 @@ const origin = 'https://openband.test';
 const files = resolve('dist');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.pdf': 'application/pdf',
   '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const csp = (await readFile(resolve(files, '_headers'), 'utf8'))
-  .match(/Content-Security-Policy:\s*(.+)/)[1];
+const policies = new Map(
+  (await readFile(resolve(files, '_headers'), 'utf8')).trim().split(/\n\s*\n/).map(section => {
+    return [section.split('\n')[0], section.match(/^  Content-Security-Policy:\s*(.+)$/m)?.[1]];
+  })
+);
+const routes = JSON.parse(await readFile(resolve(files, '_routes.json'), 'utf8'));
+const { default: worker } = await import(pathToFileURL(resolve(files, '_worker.js')));
+
+async function serveAsset(request) {
+  const path = new URL(request.url).pathname;
+  const name = path === '/' ? 'index.html' : path.slice(1) + (extname(path) ? '' : '.html');
+  const file = resolve(files, name);
+  assert.ok(file.startsWith(files + '/'));
+  try {
+    return new Response(await readFile(file), {
+      headers: {
+        'Content-Type': types[extname(file)] || 'application/octet-stream',
+        'Content-Security-Policy': policies.get(path) || policies.get('/*'),
+      },
+    });
+  } catch {
+    return new Response('Missing ' + path, { status: 404 });
+  }
+}
+
 async function checkPersonalizedFinish(page) {
   const progress = page.locator('.paper-end');
   await progress.getByText('0 of 5 covered').waitFor();
@@ -90,16 +114,17 @@ try {
         errors.push('Public sample requested a private endpoint: ' + url.pathname);
         return route.abort();
       }
-      const file = resolve(files, '.' + (url.pathname === '/' ? '/index.html' : url.pathname === '/app' ? '/app.html' : url.pathname));
-      assert.ok(file.startsWith(files + '/'));
-      try {
-        const body = await readFile(file);
-        await route.fulfill({ body, contentType: types[extname(file)] || 'application/octet-stream',
-          headers: { 'Content-Security-Policy': csp } });
-      } catch {
-        await route.fulfill({ status: 404, body: 'Missing ' + url.pathname });
-      }
+      const request = new Request(url);
+      const response = routes.include.includes(url.pathname)
+        ? await worker.fetch(request, { ASSETS: { fetch: serveAsset } })
+        : await serveAsset(request);
+      await route.fulfill({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: Buffer.from(await response.arrayBuffer()),
+      });
     });
+    await checkIllustrated(page, origin, width);
     // A slow optional request must never hold the signed-in edition behind Loading.
     if (width === 1280) {
       const day = '2026-12-03';
@@ -128,7 +153,7 @@ try {
       await page.route(origin + '/api/**', signedIn);
       const pending = page.waitForRequest(origin + '/api/following');
       try {
-        await page.goto(origin + '/app', { waitUntil: 'domcontentloaded' });
+        await page.goto(origin + '/app?page=edition', { waitUntil: 'domcontentloaded' });
         await pending;
         await page.getByRole('heading', { name: 'No stories in this edition' }).waitFor({ timeout: 5000 });
         const followingResponse = page.waitForResponse(origin + '/api/following');
@@ -136,10 +161,10 @@ try {
         await (await followingResponse).finished();
         await page.getByRole('link', { name: 'Library', exact: true }).click();
         await page.getByRole('heading', { name: 'Keep a good find' }).waitFor();
-        for (const name of ['Today', 'Library', 'Today', 'For you']) {
+        for (const name of ['For you', 'Library', 'For you']) {
           const before = requests.length;
           await page.getByRole('link', { name, exact: true }).click();
-          const heading = { Today: 'No stories in this edition', Library: 'Keep a good find', 'For you': 'Your queue is empty.' }[name];
+          const heading = { Library: 'Keep a good find', 'For you': 'Your queue is empty.' }[name];
           await page.getByRole('heading', { name: heading }).waitFor();
           assert.deepEqual(requests.slice(before), [], 'Warm navigation fetched data for ' + name);
         }
@@ -167,9 +192,9 @@ try {
     assert.equal(await page.locator('#sign-in').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.screenshot({ path: 'reading-checks/intro-' + width + '.png', fullPage: true });
-    await page.locator('.intro-actions').getByRole('link', { name: width === 1280 ? 'Open today’s edition' : 'Open the app', exact: true }).click();
+    await page.locator('.intro-actions a[href="/app"]').click();
     await page.locator('#sign-in-email').waitFor();
-    await page.goBack();
+    await page.goto(origin);
     await page.locator('.intro-actions').getByRole('link', { name: /Read a sample edition/ }).click();
     await page.locator('#tuned-title').waitFor();
     assert.equal(new URL(page.url()).pathname, '/app');
