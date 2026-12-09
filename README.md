@@ -2,6 +2,12 @@
 
 Openband is a personal daily paper by Otherhours. Read the morning briefing, open the reporting and evidence behind a lead, and follow a story into future editions. Longer features come from a separate four-week pool of full-feed articles. Each dated edition has a finish line.
 
+### Try the illustrated reader
+
+The [Read & Watch reader](reader/README.md) groups reporting into six-story sets, compares publisher headlines and tracks new uploads from followed YouTube creators. Start it from the repository root with `python3 reader/server.py 4398` and open [the lineup](http://127.0.0.1:4398/#stories).
+
+In a merge request pipeline, run the manual **reader-preview** job to build a standalone edition from the latest feeds. Download its **Openband-Groundish.html** artifact and open it in a browser.
+
 ### Try the sample paper
 
 Choose **Read a sample edition** on the homepage or open `/app?demo=1`. Three historical issues follow the DART mission across September and October 2022. Start on September 27, follow the lead, open the field guide, and use the edition date menu to advance to October 12. The samples load without a Supabase account. Their ratings, bookmarks, follows and reading positions stay in a separate browser-local collection.
