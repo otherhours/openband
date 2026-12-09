@@ -131,21 +131,31 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------------ routes
     def do_POST(self):
-        path = urllib.parse.urlparse(self.path).path
+        request = urllib.parse.urlparse(self.path)
+        path = request.path
         if path == "/api/refresh":
             threading.Thread(target=refresh, daemon=True).start()
             return self._send(202, {"status": "refreshing"})
         if path == "/api/summarize":
-            return self.summarize()
+            query = urllib.parse.parse_qs(request.query)
+            if "id" in query and self.headers.get_content_type() != "application/json":
+                return self._send(415, {"error": "expected application/json"})
+            return self.summarize(query.get("id", [None])[0])
         self._send(404, {"error": "not found"})
 
-    def summarize(self):
+    def summarize(self, wanted=None):
         """Write one story's summary on demand. The key never leaves the server."""
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-            wanted = json.loads(self.rfile.read(length) or b"{}").get("id")
-        except (ValueError, TypeError):
-            return self._send(400, {"error": "expected JSON with an id"})
+        if wanted is None:  # Also accept the original JSON request format.
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 <= length <= 4096:
+                    return self._send(413, {"error": "summary request too large"})
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(payload, dict):
+                    return self._send(400, {"error": "expected JSON with an id"})
+                wanted = payload.get("id")
+            except (ValueError, TypeError):
+                return self._send(400, {"error": "expected JSON with an id"})
 
         data = ensure_data()
         story = next((s for s in (data or {}).get("stories", []) if s["id"] == wanted), None)

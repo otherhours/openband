@@ -11,7 +11,11 @@ const BUCKETS = [
 const LABEL = Object.fromEntries(BUCKETS);
 const READS_KEY = "openband.groundish.reads.v1";
 // The Python API assigns a prefix and twelve hex digits to each edition story.
-const EDITION_STORY_ID = /^[sq][0-9a-f]{12}$/;
+function isEditionStoryId(id) {
+  return typeof id === "string" && id.length === 13 &&
+    (id.startsWith("s") || id.startsWith("q")) &&
+    [...id.slice(1)].every(digit => "0123456789abcdef".includes(digit));
+}
 
 const state = { view: "stories", rendered: null, total: 0, meta: null, sources: null, page: 0, epoch: 0, readView: "stories" };
 const $ = (sel) => document.querySelector(sel);
@@ -84,7 +88,7 @@ const Data = {
     const mine = Added.all().find((s) => s.id === id);
     if (mine) return mine;
     if (this.mode !== "server") return this.bundle.stories.find(s => s.id === id) || null;
-    if (!EDITION_STORY_ID.test(id)) return null;
+    if (!isEditionStoryId(id)) return null;
     const edition = state.meta?.generated;
     if (this.detailEdition !== edition) {
       this.detailEdition = edition;
@@ -104,7 +108,7 @@ const Data = {
   /* Mirrors filter_stories() and _slim() in server.py so both modes agree. */
   async stories(params) {
     if (this.mode === "server") {
-      const url = new URL("api/stories", window.location.href);
+      const url = new URL(new Request("api/stories").url);
       for (const [key, value] of params) url.searchParams.append(key, value);
       const res = await fetch(url, { mode: "same-origin", redirect: "error" });
       const payload = await res.json();
@@ -570,13 +574,14 @@ async function writeSummary(storyId) {
   if (!story) throw new Error("story not found");
 
   if (Data.mode === "server") {
-    if (!EDITION_STORY_ID.test(story.id)) throw new Error("The server can only summarize stories in its edition.");
-    const res = await fetch("api/summarize", {
+    if (!isEditionStoryId(story.id)) throw new Error("The server can only summarize stories in its edition.");
+    const url = new URL(new Request("api/summarize").url);
+    url.searchParams.set("id", story.id);
+    const res = await fetch(url, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
       mode: "same-origin",
       redirect: "error",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: story.id }),
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
@@ -690,9 +695,11 @@ function articleLink(item, leanSlug) {
 }
 
 /* -------------------------------------------------------------- the modal */
+let modalRevision = 0;
 async function openStory(id) {
+  const revision = ++modalRevision;
   const story = await Data.story(id);
-  if (location.hash !== "#story/" + encodeURIComponent(id)) return;
+  if (revision !== modalRevision) return;
   if (!story) { navigate(state.view); return; }
   const body = $("#modal-body");
   body.textContent = "";
@@ -796,6 +803,7 @@ async function openStory(id) {
 }
 
 function closeModal(keepHash) {
+  modalRevision++;
   const wasOpen = !$("#modal-backdrop").hidden;
   $("#modal-backdrop").hidden = true;
   for (const region of document.querySelectorAll("header.topbar, main, footer.foot")) region.inert = false;
