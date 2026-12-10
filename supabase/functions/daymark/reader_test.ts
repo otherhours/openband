@@ -84,6 +84,38 @@ Deno.test("rejects visible access prompts and hidden paywall policy metadata", a
   }
 });
 
+Deno.test("recognizes complete access notices within the same line and distance", async () => {
+  for (
+    const [prompt, blocked] of [
+      ["SUBSCRIBE" + ".".repeat(70) + "keep reading", true],
+      ["Subscribe" + ".".repeat(71) + "keep reading", false],
+      ["Subscribe\nkeep reading", false],
+      ["Unsubscribe to continue reading", false],
+      ["Sign in if you want to register to read the rest", true],
+      ["You have reached your free reading limit.", true],
+    ] as const
+  ) {
+    // A notice outside the article is checked before article text is flattened.
+    const { fetcher } = fixture(`<aside>${prompt}</aside>` + PAGE);
+    assert.equal(
+      await readPublicArticle(PUBLISHER, "publisher", undefined, fetcher) ===
+        null,
+      blocked,
+      prompt,
+    );
+  }
+  const { fetcher } = fixture(
+    PAGE.replace(
+      "Workers carried",
+      "<span>Sign in</span> to continue reading. Workers carried",
+    ),
+  );
+  assert.equal(
+    await readPublicArticle(PUBLISHER, "publisher", undefined, fetcher),
+    null,
+  );
+});
+
 Deno.test("requires substantive visible article paragraphs", async () => {
   for (
     const markup of [

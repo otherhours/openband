@@ -24,8 +24,23 @@ const CHROME_CLASS =
   /(?:^|\s)(?:wm-ipp(?:-base|-print)?|archive-toolbar|article-tags|article-share|social-share|related-(?:posts|articles|stories)|recommendations|newsletter-(?:signup|form)|(?:cookie|consent)-(?:banner|notice|modal)|advertisement|ad-slot|ad-container|sponsored-widget|read-more-inline|slider-title|slide-image-container|stph_caption)(?:\s|$)/i;
 const GATE_CLASS =
   /(?:^|[\s_-])(?:paywall|regwall|subscriber-only|subscription-wall|registration-wall|locked-content|article-gate|metered-content|challenge-form)(?:$|[\s_-])/i;
-const GATE_TEXT =
-  /\b(?:subscribe|sign in|log in|register|become a member)\b.{0,70}\b(?:continue reading|keep reading|read (?:the rest|this article|the full article))\b|\b(?:subscribers only|subscription required|reached your (?:free )?(?:article|reading) limit|verify (?:that )?you are (?:a )?human|enable JavaScript and cookies to continue)\b/i;
+// Scan fixed phrases once. A continuation counts only within 70 characters
+// of an access request on the same line.
+const GATE_MARKERS =
+  /\b(?<request>subscribe|sign in|log in|register|become a member)\b|\b(?<continuation>continue reading|keep reading|read (?:the rest|this article|the full article))\b|\b(?<notice>subscribers only|subscription required|reached your (?:free )?(?:article|reading) limit|verify (?:that )?you are (?:a )?human|enable JavaScript and cookies to continue)\b|[\r\n\u2028\u2029]/gi;
+
+function hasGateText(text: string): boolean {
+  let lastRequestEnd = -Infinity;
+  for (const match of text.matchAll(GATE_MARKERS)) {
+    const { request, continuation, notice } = match.groups!;
+    if (notice) return true;
+    if (request) lastRequestEnd = match.index + request.length;
+    else if (continuation) {
+      if (match.index - lastRequestEnd <= 70) return true;
+    } else lastRequestEnd = -Infinity; // Line break.
+  }
+  return false;
+}
 const BLOCKED_TITLE =
   /^(?:just a moment|access denied|request blocked|forbidden|attention required|captcha|robot or human|(?:sign|log) in(?: to continue)?|subscription required)\b/i;
 const CHROME_TAGS = new Set([
@@ -151,7 +166,7 @@ function inspect(
         originals.add(attribs.content ?? "");
       }
     }
-    if (isText(node) && onScreen && GATE_TEXT.test(node.data)) {
+    if (isText(node) && onScreen && hasGateText(node.data)) {
       return { originals: [], gated: true };
     }
     if (
@@ -370,7 +385,7 @@ export async function readPublicArticle(
   const page = await loadArticle(url, source, publisherUrl, fetcher);
   if (!page) return null;
   const article = sanitizeMarkup(DomUtils.getInnerHTML(page.tag), page.base);
-  return article.text.length >= 220 && !GATE_TEXT.test(article.text)
+  return article.text.length >= 220 && !hasGateText(article.text)
     ? article.html
     : null;
 }
@@ -425,7 +440,7 @@ export async function readArticleParagraphs(
   flush();
   const text = paragraphs.join(" ");
   if (
-    text.length < 220 || text.length > 180_000 || GATE_TEXT.test(text) ||
+    text.length < 220 || text.length > 180_000 || hasGateText(text) ||
     /^(?:read more|continue reading|read (?:the )?full (?:article|story))\b/i
       .test(paragraphs.at(-1) ?? "") ||
     /(?:…|\.{3}|continue reading|read the full (?:story|article))[.!?'"”’ ]*$/i

@@ -258,10 +258,23 @@ function addressHost(url: URL): string {
   return url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
 }
 
+const NON_PUBLIC_SUFFIXES = [
+  "localhost",
+  "local",
+  "internal",
+  "invalid",
+  "test",
+  "onion",
+  "home.arpa",
+];
+
 function possiblePublicHost(host: string): boolean {
   if (isIP(host)) return isPublicIP(host);
-  return host.includes(".") &&
-    !/\.(localhost|local|internal|invalid|test|onion|home\.arpa)$/i.test(host);
+  const name = host.toLowerCase();
+  return name.includes(".") &&
+    !NON_PUBLIC_SUFFIXES.some((suffix) =>
+      name === suffix || name.endsWith("." + suffix)
+    );
 }
 
 function parseURL(input: string, base?: string): URL | null {
