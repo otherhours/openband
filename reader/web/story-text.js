@@ -62,6 +62,31 @@ window.OpenbandStoryText = (() => {
     return kept.join(" ");
   }
 
+  const indexedSources = new Set(["publisher", "Archive.today", "Wayback Machine"]);
+
+  function selectArticle(story, articleId) {
+    const members = story.articles || [];
+    if (articleId) return members.find(item => item.id === articleId);
+    const lead = members.find(item => item.title === story.title && item.source === story.title_source) || members[0];
+    if (!lead || indexedSources.has(lead.text_source)) return lead;
+    // Keep outlet-specific routes exact. On a grouped story, open another
+    // outlet's indexed report only when its headline also matches the lead.
+    const anchor = words(lead.title);
+    let best = lead;
+    let bestScore = 0;
+    for (const item of members) {
+      if (!indexedSources.has(item.text_source) || !item.paragraphs?.length) continue;
+      const terms = words(item.title);
+      const shared = overlap(anchor, terms);
+      const score = shared / Math.sqrt(anchor.size * terms.size);
+      if (shared >= Math.min(3, anchor.size) && score >= 0.45 && score > bestScore) {
+        best = item;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
   function compose(story, selectedArticle, { sourceOnly = false } = {}) {
     const members = Array.isArray(story?.articles) ? story.articles : [];
     const article = selectedArticle || members.find(item => item.title === story?.title && item.source === story?.title_source) || members[0];
@@ -69,7 +94,10 @@ window.OpenbandStoryText = (() => {
     const title = clean(article?.title) || clean(story?.title);
     const seen = [words(title)];
     const paragraphs = [];
-    let remaining = 12_000; // Mirrors the feed parser, including older or imported bookmarks.
+    if (indexedSources.has(article?.text_source) && Array.isArray(article.paragraphs) && article.paragraphs.length) {
+      return { paragraphs: article.paragraphs, source, kind: "article", context: [] };
+    }
+    let remaining = article?.text_source === "feed" ? 180_000 : 12_000;
     for (const value of Array.isArray(article?.paragraphs) ? article.paragraphs : []) {
       if (remaining < 2) break;
       let text = clean(value);
@@ -174,5 +202,5 @@ window.OpenbandStoryText = (() => {
     return result;
   }
 
-  return { compose };
+  return { compose, selectArticle };
 })();

@@ -43,12 +43,12 @@ class FeedTextTests(unittest.TestCase):
             self.assertEqual(publisher_paragraphs(ET.fromstring("<item>" + xml + "</item>"), ""), [])
 
     def test_long_copy_has_a_bounded_size_and_newlines_survive_plain_text(self):
-        text = "A complete paragraph opens the report.\n\n" + ("Reporting continues. " * 2000)
+        text = "A complete paragraph opens the report.\n\n" + ("Reporting continues. " * (MAX_CHARACTERS // 15))
         entry = ET.fromstring('<entry><content xmlns="http://www.w3.org/2005/Atom"/></entry>')
         entry[0].text = text
         paragraphs = publisher_paragraphs(entry, "")
         self.assertEqual(paragraphs[0], "A complete paragraph opens the report.")
         self.assertTrue(paragraphs[1].endswith("…"))
         self.assertLessEqual(sum(map(len, paragraphs)), MAX_CHARACTERS)
-        entry[0].text = "Reporting continues. " * 2000
+        entry[0].text = "Reporting continues. " * (MAX_CHARACTERS // 15)
         self.assertTrue(publisher_paragraphs(entry, "")[0].endswith("…"))

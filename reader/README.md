@@ -3,14 +3,14 @@
 Openband is a newsreader for browsing the day's headlines, choosing a piece to read in full, or catching up with a favorite video creator.
 
 - **The lineup** arranges grouped stories into sets of six. Select an entry to bring its cover, headline and publisher excerpt into focus. Flip the headline to hear another outlet, or open the coverage comparison. The reader remembers your selected story for the edition in this browser.
-- **Deep reads** collects up to ten recent pieces each from The Washington Post, The Wall Street Journal and Semafor. Individual stories can appear here even when only one outlet covered them. Each link opens the publisher's article, where its usual sign-in and subscription terms apply.
+- **Deep reads** collects up to ten recent pieces each from The Washington Post, The Wall Street Journal and Semafor. Individual stories can appear here even when only one outlet covered them. Open a piece to read its indexed text. The original publisher link is available at the end.
 - **Watch** lists recent YouTube uploads from WarFronts, Digital Foundry, TLDR News Global and PBS Space Time. Follow or hide creators in the browser. The live app also accepts a YouTube handle, channel ID or channel URL to add another creator.
 
 Openband builds on Just-Rice's Groundish News feed collection, story clustering and coverage analysis. [Upstream repository](https://github.com/Just-Rice/groundish-news)
 
 ## Run locally
 
-The live reader and the static build use Python's standard library. Run these commands from the `reader/` directory with Python 3.12.
+Edition builds use Python 3.12 and Deno 2.9.8. Run these commands from the `reader/` directory with both on your path.
 
 ```sh
 python3 server.py
@@ -24,7 +24,7 @@ Open [the live reader](http://127.0.0.1:8000/). The first run fetches the news f
 python3 build_static.py
 ```
 
-Open `docs/Openband-Groundish.html` directly in a browser. This single file includes the edition's articles and excerpts, coverage comparisons, video listings, and available local thumbnails. Reading a publisher's full story or playing a YouTube video requires internet access. The standalone edition opens videos on YouTube. Building a new edition updates the listings.
+Open `docs/Openband-Groundish.html` directly in a browser. This single file includes the edition's articles and excerpts, coverage comparisons, video listings, and available local thumbnails. Indexed articles can be read offline. Opening a publisher link or playing a YouTube video requires internet access. The standalone edition opens videos on YouTube. Building a new edition updates the listings.
 
 To re-export an existing build to a different path without fetching new feeds, run the export command.
 
@@ -45,6 +45,8 @@ A static host can serve that directory as built. Static readers can filter the v
 ## Sources and coverage
 
 The feed registry contains the publisher names, URLs and metadata used for each news refresh. The Wall Street Journal's world and U.S. business feeds come from Dow Jones. Semafor publishes its own RSS feed. The Washington Post's world feed can fall back to Feedly's syndicated copy, retaining canonical Post article links and publication dates. Associated Press and Reuters entries come from publisher-restricted Google News feeds. Watch reads each creator's public YouTube Atom feed and can show saved uploads when a refresh fails. [News registry](sources.py) · [Video feeds](watch_feed.py)
+
+During indexing, Openband looks for the article on the publisher’s site. If the page yields only a teaser or cannot be read, it checks existing Archive.today and Wayback Machine snapshots. The reader stores the paragraphs and their source in the edition. If retrieval fails, the publisher’s feed text or excerpt remains available. Publisher requests and archive lookups have separate time budgets, with story leads and Deep reads first.
 
 Clustering compares the words in headlines and gives excerpts less weight. Two articles need shared, sufficiently distinctive terms before their similarity is evaluated. Groups merge when their combined headline vectors remain similar. The lineup requires at least two distinct publishers in a group. Different wording can split reporting about one event, and similar wording can combine separate events. Open a comparison to inspect the underlying headlines. [Clustering](cluster.py)
 

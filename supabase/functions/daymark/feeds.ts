@@ -984,6 +984,12 @@ async function followWrapper(url: string): Promise<string> {
   return "";
 }
 
+/** Resolve feed redirectors before looking for a publisher archive capture. */
+export async function publisherArticleURL(input: string): Promise<string> {
+  const link = directPublisher(normalizeURL(input), "");
+  return link.resolved || !link.url ? link.url : await followWrapper(link.url);
+}
+
 function categorize(
   title: string,
   categories: string[],

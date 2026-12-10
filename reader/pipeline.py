@@ -5,6 +5,7 @@ import sys
 import time
 
 import analyze
+import article_text
 import feeds
 import gdelt
 import llm_summary
@@ -80,10 +81,12 @@ def run(max_age=0, min_outlets=2, log=print):
         story.pop("_summary_key", None)
 
     meta = analyze.overview(articles, stories, pools, report)
+    reads = select_reads(articles)
+    meta["article_text"] = article_text.enrich(stories, reads, log=log)
     meta["summaries"] = summary_stats
     meta["seconds"] = round(time.time() - started, 1)
 
-    payload = {"meta": meta, "stories": stories, "reads": select_reads(articles),
+    payload = {"meta": meta, "stories": stories, "reads": reads,
                "sources": sources.SOURCES, "report": report}
     os.makedirs(DATA, exist_ok=True)
     tmp = OUT + ".tmp"

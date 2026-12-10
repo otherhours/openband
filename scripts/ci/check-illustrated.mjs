@@ -57,6 +57,12 @@ const otherStories = otherTitles.map((title, i) => {
     framing: [], owners: [['Semafor', 1], ['Disney', 1]],
   };
 });
+const closing = 'The mission team will compare the final orbital measurements with observations from the following year.';
+Object.assign(first, { paragraphs: [first.summary, closing], text_source: 'publisher', text_url: first.url });
+Object.assign(followup, {
+  paragraphs: [followup.excerpt, 'The longer baseline will help the team account for seasonal variations.'],
+  text_source: 'Wayback Machine', text_url: 'https://web.archive.org/web/20261209180000/' + followup.url,
+});
 const blindspot = otherStories[2];
 Object.assign(blindspot, {
   blindspot: 'right', camp_counts: { left: 4, center: 1, right: 1 },
@@ -161,7 +167,7 @@ export async function checkIllustrated(page, origin, width) {
     await headline.click();
     await expectReader(first.title);
     assert.equal(await lineup.isVisible(), false);
-    await reader.getByText(first.summary, { exact: true }).waitFor();
+    await reader.getByText(closing, { exact: true }).waitFor();
     assert.equal(await reader.getByRole('link', { name: /Read at Semafor/ }).getAttribute('href'), first.url);
     assert.ok(await reader.locator('#reader-title').evaluate(el => el === document.activeElement));
     await page.screenshot({ path: 'reading-checks/illustrated-story-' + width + '.png', fullPage: true });
@@ -171,7 +177,8 @@ export async function checkIllustrated(page, origin, width) {
     const related = reader.getByRole('link', { name: new RegExp(followup.title) });
     await related.click();
     await expectReader(followup.title);
-    await reader.getByText(followup.excerpt, { exact: true }).waitFor();
+    await reader.getByText(followup.paragraphs.at(-1), { exact: true }).waitFor();
+    assert.equal(await reader.getByRole('link', { name: 'Archived copy ↗' }).getAttribute('href'), followup.text_url);
     await reader.getByRole('button', { name: 'Save article', exact: true }).click();
     await reader.getByRole('button', { name: 'Remove saved article', exact: true }).waitFor();
     await page.goBack();
