@@ -18,8 +18,8 @@ PUBLICATIONS = [
     ("GameDiscoverCo", "How games find players", "https://newsletter.gamediscover.co/feed",
      "How Horses Of Hoofprint Bay rode a niche to 50k sales, quick...",
      "https://newsletter.gamediscover.co/p/how-horses-of-hoofprint-bay-rode", "2026-12-01"),
-    ("Dense Discovery", "Design, tools and culture", "https://www.densediscovery.com/feed/",
-     "Blame it on the rectangle", "https://www.densediscovery.com/issues/418", ""),
+    ("Web Curios", "Unusual finds from around the web", "https://webcurios.co.uk/feed/",
+     "Webcurios 04/12/26", "https://webcurios.co.uk/webcurios-04-12-26/", "2026-12-04"),
     ("Construction Physics", "Engineering and infrastructure", "https://www.construction-physics.com/feed",
      "The Invention Algorithm", "https://www.construction-physics.com/p/the-invention-algorithm", "2026-11-27"),
 ]
@@ -52,7 +52,8 @@ def gather(cache=CACHE, fetch=download, log=print):
             issues = cached.get(feed) if isinstance(cached, dict) else None
             status = "cached" if issues else "archive"
             issues = issues or [dict(title=title, url=url, published=published, paragraphs=[], links=[])]
-        log(f"Newsletter {name}: {len(issues)} {status} issue(s)")
+        with_text = sum(bool(issue["paragraphs"]) for issue in issues)
+        log(f"Newsletter {name}: {len(issues)} {status} issue(s), {with_text} with text")
         return dict(name=name, topic=topic, status=status, issues=issues)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(PUBLICATIONS)) as pool:
