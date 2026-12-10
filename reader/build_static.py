@@ -78,7 +78,7 @@ def main():
     args = parser.parse_args()
     max_age = args.max_age
     payload = pipeline.load()
-    if not payload or (time.time() - Path(pipeline.OUT).stat().st_mtime) > max_age:
+    if not payload or "article_text" not in payload["meta"] or (time.time() - Path(pipeline.OUT).stat().st_mtime) > max_age:
         payload = pipeline.run(max_age=max_age)
 
     bundle = build(payload)

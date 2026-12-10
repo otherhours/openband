@@ -21,11 +21,26 @@ const KNOWN_CONTENT =
 const HIDDEN_CLASS =
   /(?:^|\s)(?:hidden|is-hidden|hidden-content|sr-only|visually-hidden|screen-reader-text|d-none)(?:\s|$)/i;
 const CHROME_CLASS =
-  /(?:^|\s)(?:wm-ipp(?:-base|-print)?|archive-toolbar|article-tags|article-share|social-share|related-(?:posts|articles|stories)|recommendations|newsletter-(?:signup|form)|(?:cookie|consent)-(?:banner|notice|modal)|advertisement|ad-slot|ad-container|sponsored-widget)(?:\s|$)/i;
+  /(?:^|\s)(?:wm-ipp(?:-base|-print)?|archive-toolbar|article-tags|article-share|social-share|related-(?:posts|articles|stories)|recommendations|newsletter-(?:signup|form)|(?:cookie|consent)-(?:banner|notice|modal)|advertisement|ad-slot|ad-container|sponsored-widget|read-more-inline|slider-title|slide-image-container|stph_caption)(?:\s|$)/i;
 const GATE_CLASS =
   /(?:^|[\s_-])(?:paywall|regwall|subscriber-only|subscription-wall|registration-wall|locked-content|article-gate|metered-content|challenge-form)(?:$|[\s_-])/i;
-const GATE_TEXT =
-  /\b(?:subscribe|sign in|log in|register|become a member)\b.{0,70}\b(?:continue reading|keep reading|read (?:the rest|this article|the full article))\b|\b(?:subscribers only|subscription required|reached your (?:free )?(?:article|reading) limit|verify (?:that )?you are (?:a )?human|enable JavaScript and cookies to continue)\b/i;
+// Scan fixed phrases once. A continuation counts only within 70 characters
+// of an access request on the same line.
+const GATE_MARKERS =
+  /\b(?<request>subscribe|sign in|log in|register|become a member)\b|\b(?<continuation>continue reading|keep reading|read (?:the rest|this article|the full article))\b|\b(?<notice>subscribers only|subscription required|reached your (?:free )?(?:article|reading) limit|verify (?:that )?you are (?:a )?human|enable JavaScript and cookies to continue)\b|[\r\n\u2028\u2029]/gi;
+
+function hasGateText(text: string): boolean {
+  let lastRequestEnd = -Infinity;
+  for (const match of text.matchAll(GATE_MARKERS)) {
+    const { request, continuation, notice } = match.groups!;
+    if (notice) return true;
+    if (request) lastRequestEnd = match.index + request.length;
+    else if (continuation) {
+      if (match.index - lastRequestEnd <= 70) return true;
+    } else lastRequestEnd = -Infinity; // Line break.
+  }
+  return false;
+}
 const BLOCKED_TITLE =
   /^(?:just a moment|access denied|request blocked|forbidden|attention required|captcha|robot or human|(?:sign|log) in(?: to continue)?|subscription required)\b/i;
 const CHROME_TAGS = new Set([
@@ -151,7 +166,7 @@ function inspect(
         originals.add(attribs.content ?? "");
       }
     }
-    if (isText(node) && onScreen && GATE_TEXT.test(node.data)) {
+    if (isText(node) && onScreen && hasGateText(node.data)) {
       return { originals: [], gated: true };
     }
     if (
@@ -171,7 +186,10 @@ function nameIsOpaque(element: Tag): boolean {
     element.name === "template" || element.name === "noscript";
 }
 
-function extract(document: Document, base: string): string | null {
+function articleContainer(
+  document: Document,
+  allowProseFallback: boolean,
+): Tag | null {
   const candidates: Array<{ tag: Tag; priority: number }> = [];
   const stack: Node[] = [document];
   while (stack.length) {
@@ -223,12 +241,65 @@ function extract(document: Document, base: string): string | null {
       if (!best || length > best.length) best = { tag, priority, length };
     }
   }
-  if (!best) return null;
-  const selected = DomUtils.getInnerHTML(best.tag);
-  const article = sanitizeMarkup(selected, base);
-  return article.text.length >= 220 && !GATE_TEXT.test(article.text)
-    ? article.html
-    : null;
+  if (best) return best.tag;
+  if (!allowProseFallback) return null;
+  // Some replays flatten every paragraph into a div. Look for siblings
+  // under one parent, so navigation scattered across a page cannot qualify.
+  const groups = new Map<Tag, { count: number; length: number }>();
+  for (
+    const block of DomUtils.findAll(
+      (el) => el.name === "div" || el.name === "p",
+      document.children,
+    )
+  ) {
+    const parent = block.parent;
+    if (!parent || !isTag(parent) || ["body", "html"].includes(parent.name)) {
+      continue;
+    }
+    if (
+      block.children.some((child) =>
+        isTag(child) &&
+        ["div", "p", "ul", "article", "section"].includes(child.name)
+      )
+    ) continue;
+    const text = DomUtils.textContent(block).trim();
+    if (text.length < 65 || !/[.!?”’]$/.test(text)) continue;
+    const linked = DomUtils.findAll((el) => el.name === "a", block.children)
+      .reduce((total, a) => total + DomUtils.textContent(a).length, 0);
+    if (linked > text.length / 2) continue;
+    const score = groups.get(parent) ?? { count: 0, length: 0 };
+    score.count++;
+    score.length += text.length;
+    groups.set(parent, score);
+  }
+  return [...groups].filter(([, { count, length }]) =>
+    count >= 3 && length >= 450
+  )
+    .sort((a, b) => b[1].length - a[1].length)[0]?.[0] ?? null;
+}
+
+function headlineMatches(document: Document, expected: string): boolean {
+  const terms = (s: string) =>
+    new Set(
+      s.toLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]+/gu)
+        ?.filter((word) =>
+          word.length > 2 &&
+          !["the", "and", "for", "with", "from"].includes(word)
+        ),
+    );
+  const wanted = terms(expected);
+  const headings = DomUtils.findAll(
+    (el) =>
+      el.name === "title" || el.name === "h1" ||
+      (el.name === "meta" && el.attribs.property === "og:title"),
+    document.children,
+  );
+  return headings.some((el) => {
+    const seen = terms(el.attribs.content || DomUtils.textContent(el));
+    const shared = [...wanted].filter((word) => seen.has(word)).length;
+    return shared >= Math.min(2, wanted.size) &&
+      shared >= Math.ceil(wanted.size * 0.5) && shared > 0;
+  });
 }
 
 function htmlText(bytes: Uint8Array, contentType: string): string {
@@ -241,12 +312,13 @@ function htmlText(bytes: Uint8Array, contentType: string): string {
 }
 
 /** Read visible content with the same public-only transport used for feeds. */
-export async function readPublicArticle(
+async function loadArticle(
   url: string,
   source: ReadSource,
-  publisherUrl?: string,
-  fetcher: typeof publicFetch = publicFetch,
-): Promise<string | null> {
+  publisherUrl: string | undefined,
+  fetcher: typeof publicFetch,
+  expectedTitle?: string,
+): Promise<{ tag: Tag; base: string } | null> {
   try {
     const archive = source === "archive" ? snapshotAddress(url) : null;
     if (source === "archive" && !archive) return null;
@@ -277,7 +349,9 @@ export async function readPublicArticle(
     }
     const document = parseDocument(htmlText(response.body, contentType));
     const { originals, gated } = inspect(document, source);
-    if (gated) return null;
+    if (gated || (expectedTitle && !headlineMatches(document, expectedTitle))) {
+      return null;
+    }
     let base = response.url;
     if (archive && publisherUrl) {
       const capturedOriginal = snapshotAddress(response.url)?.original;
@@ -286,11 +360,91 @@ export async function readPublicArticle(
         : originals.some((original) =>
           sameArchiveTarget(original, publisherUrl)
         );
+      if (
+        expectedTitle && !proved &&
+        originals.some((original) =>
+          normalizeURL(original) && !isArchiveHost(new URL(original).hostname)
+        )
+      ) return null;
       if (proved) base = normalizeURL(publisherUrl) || base;
     }
-    return extract(document, base);
+    const tag = articleContainer(document, Boolean(expectedTitle));
+    return tag ? { tag, base } : null;
   } catch {
     // The caller can still offer the feed excerpt and source links.
     return null;
   }
+}
+
+export async function readPublicArticle(
+  url: string,
+  source: ReadSource,
+  publisherUrl?: string,
+  fetcher: typeof publicFetch = publicFetch,
+): Promise<string | null> {
+  const page = await loadArticle(url, source, publisherUrl, fetcher);
+  if (!page) return null;
+  const article = sanitizeMarkup(DomUtils.getInnerHTML(page.tag), page.base);
+  return article.text.length >= 220 && !hasGateText(article.text)
+    ? article.html
+    : null;
+}
+
+/** Preserve paragraph order and inline spacing, without serializing linked assets into editions. */
+export async function readArticleParagraphs(
+  url: string,
+  source: ReadSource,
+  publisherUrl: string,
+  title: string,
+  fetcher: typeof publicFetch = publicFetch,
+): Promise<string[] | null> {
+  const page = await loadArticle(url, source, publisherUrl, fetcher, title);
+  if (!page) return null;
+  const paragraphs: string[] = [];
+  let line = "";
+  function flush() {
+    const text = line.replace(/\s+/g, " ").trim();
+    if (
+      text && text !== title &&
+      !/^(?:advertisement|related stories)[. …»]*$/i
+        .test(text)
+    ) paragraphs.push(text);
+    line = "";
+  }
+  function visit(node: Node) {
+    if (isText(node)) {
+      line += node.data;
+      return;
+    }
+    if (
+      !isTag(node) || ["h1", "figure", "figcaption", "img"].includes(node.name)
+    ) return;
+    const block = [
+      "p",
+      "div",
+      "section",
+      "blockquote",
+      "li",
+      "br",
+      "h2",
+      "h3",
+      "h4",
+      "pre",
+      "tr",
+    ].includes(node.name);
+    if (block) flush();
+    for (const child of node.children) visit(child);
+    if (block) flush();
+  }
+  for (const child of page.tag.children) visit(child);
+  flush();
+  const text = paragraphs.join(" ");
+  if (
+    text.length < 220 || text.length > 180_000 || hasGateText(text) ||
+    /^(?:read more|continue reading|read (?:the )?full (?:article|story))\b/i
+      .test(paragraphs.at(-1) ?? "") ||
+    /(?:…|\.{3}|continue reading|read the full (?:story|article))[.!?'"”’ ]*$/i
+      .test(text)
+  ) return null;
+  return paragraphs;
 }

@@ -5,7 +5,7 @@ from html.parser import HTMLParser
 
 ATOM_CONTENT = "{http://www.w3.org/2005/Atom}content"
 RSS_CONTENT = "{http://purl.org/rss/1.0/modules/content/}encoded"
-MAX_CHARACTERS = 12_000
+MAX_CHARACTERS = 180_000
 SKIP = {"aside", "audio", "button", "figure", "figcaption", "footer", "form", "header",
         "iframe", "nav", "noscript", "picture", "script", "style", "svg", "video"}
 BLOCK = {"article", "blockquote", "br", "div", "h1", "h2", "h3", "h4",

@@ -65,3 +65,20 @@ Deno.test('oversized imported paragraphs are bounded and divided between sentenc
   assert.ok(result.paragraphs.reduce((total, part) => total + part.length, 0) <= 12_000);
   assert.ok(result.paragraphs[result.paragraphs.length - 1].endsWith('…'));
 });
+
+Deno.test('indexed bodies keep their closing paragraph, including long reports in saved editions', () => {
+  const paragraphs = [detail.repeat(170), 'The final paragraph of the report.'];
+  const article = { ...lead, text_source: 'Wayback Machine', paragraphs };
+  assert.deepEqual(Array.from(compose(null, article).paragraphs), paragraphs);
+});
+
+Deno.test('grouped stories prefer a matching indexed report and outlet-specific links keep the selected outlet', () => {
+  const indexed = { ...alternate, title: 'Port authority reopens harbor bridge after repairs', text_source: 'publisher' };
+  const unrelated = { ...indexed, title: 'Court issues ruling on opening hours' };
+  const group = { ...story, articles: [lead, unrelated, indexed] };
+  const { selectArticle } = window.OpenbandStoryText;
+  assert.equal(selectArticle(group), indexed);
+  assert.equal(selectArticle(group, lead.id), lead);
+  assert.equal(selectArticle(group, 'expired'), undefined);
+  assert.equal(selectArticle({ ...group, articles: [lead, unrelated] }), lead);
+});

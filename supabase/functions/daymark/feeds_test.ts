@@ -34,6 +34,8 @@ Deno.test("normalization preserves publisher parameters and rejects nonpublic de
       "http://192.168.1.1/",
       "http://169.254.169.254/",
       "http://printer.local",
+      "https://HOME.ARPA./",
+      "https://news.home.arpa/",
       "http://example.org:8080/",
       "http://[::ffff:172.16.0.1]/",
       "https://admin@example.org",
@@ -42,6 +44,10 @@ Deno.test("normalization preserves publisher parameters and rejects nonpublic de
       "https://exa\tmple.org/",
     ]
   ) assert.equal(normalizeURL(url), "", url);
+  assert.equal(
+    normalizeURL("https://notlocal.example/"),
+    "https://notlocal.example/",
+  );
   assert.equal(isPublicIP("8.8.8.8"), true);
   assert.equal(isPublicIP("2606:4700:4700::1111"), true);
   for (

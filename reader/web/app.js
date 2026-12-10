@@ -720,16 +720,21 @@ function readerLink(label, href) {
   return link;
 }
 
-function publisherLink(article) {
-  if (!article?.url) return null;
+function sourceLink(address, label) {
+  if (!address) return null;
   let url;
-  try { url = new URL(article.url); } catch { return null; }
+  try { url = new URL(address); } catch { return null; }
   if (!["http:", "https:"].includes(url.protocol)) return null;
-  const link = el("a", "reader-source-link", "Read at " + (article.source || "publisher") + " ↗");
+  const link = el("a", "reader-source-link", label + " ↗");
   link.href = url.href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  if (article.lean_slug) link.addEventListener("click", () => recordRead(article));
+  return link;
+}
+
+function publisherLink(article) {
+  const link = sourceLink(article?.text_source === "publisher" ? article.text_url : article?.url, "Read at " + (article?.source || "publisher"));
+  if (link && article?.lean_slug) link.addEventListener("click", () => recordRead(article));
   return link;
 }
 
@@ -742,6 +747,8 @@ function reportByline(article, report) {
   const parts = [article?.source, readerDate(article?.published)];
   if (report.kind === "excerpt" && report.source === article?.source) parts.push("Excerpt");
   if (report.kind === "article") {
+    if (article?.text_source === "feed") parts.push("Feed text");
+    if (["Archive.today", "Wayback Machine"].includes(article?.text_source)) parts.push("Via " + article.text_source);
     const words = report.paragraphs.join(" ").split(/\s+/).length;
     if (words >= 225) parts.push(Math.ceil(words / 225) + " min read");
   }
@@ -792,6 +799,10 @@ function appendReport(story, article, report) {
   }
   const original = publisherLink(article);
   if (original) prose.appendChild(original);
+  if (["Archive.today", "Wayback Machine"].includes(article?.text_source)) {
+    const capture = sourceLink(article.text_url, "Archived copy");
+    if (capture) prose.append(" · ", capture);
+  }
   if (report.context.length) {
     const context = el("section", "reader-context");
     context.appendChild(el("h2", null, "More reporting"));
@@ -843,10 +854,9 @@ async function openStory(id, compare, articleId) {
     readerReady(heading);
     return;
   }
-  const articles = story.articles;
-  const article = articles.find(item => item.id === articleId) ||
-    articles.find(item => item.title === story.title && item.source === story.title_source) || articles[0] ||
-    {source: story.title_source, title: story.title};
+  const selected = window.OpenbandStoryText.selectArticle(story, articleId);
+  if (articleId && !selected) return showReadingError("This outlet’s report is no longer in the edition.");
+  const article = selected || {source: story.title_source, title: story.title};
   const report = window.OpenbandStoryText.compose(story, article, {sourceOnly: Boolean(articleId)});
   const heading = readerHeader("story", article.title, reportByline(article, report));
   $("#reader-tools").append(window.OpenbandSaves.button(story), readerLink("Compare " + outlets, "#compare/" + encodedId));
@@ -878,9 +888,13 @@ function appendCoverage(body, story) {
     row.appendChild(tag);
 
     const link = el("a", null, article.title);
-    link.href = article.url || "#";
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
+    if (article.id && article.paragraphs?.length) {
+      link.href = "#story/" + encodeURIComponent(story.id) + "/" + encodeURIComponent(article.id);
+    } else {
+      link.href = article.url || "#";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
     link.addEventListener("click", () => recordRead(article));
     row.appendChild(link);
     row.appendChild(el("span", "when", ago(article.published)));
@@ -1180,7 +1194,7 @@ function renderAbout() {
   <h3>How a blindspot is flagged</h3>
   <p>Openband compares the share of responding publishers on each side that carried a story. It flags an event when at least five outlets covered it, coverage on one side reached at most 7%, and coverage on the other reached at least 12% across three outlets and was at least 2.5 times as high. The sections sampled, outages and different headline wording can all affect the result.</p>
   <h3>Summaries and original articles</h3>
-  <p>The default summaries select sentences from publisher excerpts. Optional AI summaries are labeled with their model. Deep reads includes individual articles from the Post, the Journal and Semafor. Full articles open at the publisher.</p>
+  <p>The default summaries select sentences from publisher excerpts. Optional AI summaries are labeled with their model. Deep reads includes individual articles from the Post, the Journal and Semafor. Openband checks publisher pages and archived copies when building the edition. Available article text opens here.</p>
   <p><a href="https://github.com/Just-Rice/groundish-news">Groundish News by Just-Rice</a> · MIT License</p>
 </div>`;
 }

@@ -326,31 +326,40 @@ async function wayback(
   };
 }
 
-export async function lookup(
+export async function* archiveCandidates(
   url: string,
   fetcher: typeof fetch = fetch,
-): Promise<ArchiveResult> {
+): AsyncGenerator<ArchiveResult> {
   const publisher = webURL(url);
   if (
     !publisher || !publisher.hostname.includes(".") ||
     publisher.href.length > 4_096
   ) {
-    return UNAVAILABLE;
+    yield UNAVAILABLE;
+    return;
   }
   publisher.hash = "";
-  const outcomes: Outcome[] = [];
   for (const search of [today, wayback]) {
     try {
-      const result = await search(publisher, fetcher);
-      if (result.status === "found") return result;
-      outcomes.push(result.status);
+      yield await search(publisher, fetcher);
     } catch (error) {
-      outcomes.push(
-        error instanceof Error && error.name === "TimeoutError"
+      yield {
+        status: error instanceof Error && error.name === "TimeoutError"
           ? "timeout"
           : "unavailable",
-      );
+      };
     }
+  }
+}
+
+export async function lookup(
+  url: string,
+  fetcher: typeof fetch = fetch,
+): Promise<ArchiveResult> {
+  const outcomes: Outcome[] = [];
+  for await (const result of archiveCandidates(url, fetcher)) {
+    if (result.status === "found") return result;
+    outcomes.push(result.status);
   }
   if (outcomes.every((status) => status === "miss")) return MISS;
   return outcomes.includes("timeout") ? { status: "timeout" } : UNAVAILABLE;
