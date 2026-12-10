@@ -5,6 +5,7 @@ window.OpenbandLineup = (() => {
   const SET_SIZE = 6;
   const POSITION_KEY = "openband.lineup.position.v1";
   const positionMemory = new Map();
+  const completionMemory = new Set();
   const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
   const topics = [
@@ -52,6 +53,21 @@ window.OpenbandLineup = (() => {
     return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join("-");
   }
 
+  // Independent keys let two tabs complete different batches without overwriting each other.
+  function completionKey(edition, id) {
+    return "openband.lineup.completed.v1." + edition + "." + id;
+  }
+
+  function unreadStories(stories, generated) {
+    const edition = editionDay(generated);
+    return stories.filter(story => {
+      const key = completionKey(edition, story.id);
+      if (completionMemory.has(key)) return false;
+      try { return !edition || localStorage.getItem(key) !== "1"; }
+      catch (_) { return true; }
+    });
+  }
+
   function readPosition(edition, key) {
     try {
       const saved = positionMemory.get(key) || JSON.parse(localStorage.getItem(key));
@@ -97,9 +113,12 @@ window.OpenbandLineup = (() => {
     });
   }
 
-  function mount(root, { stories, generated, filtered, getStory, getFollowupCatalog, canRemove, onRemove, onOpenArticle }) {
+  function mount(root, { stories, generated, filtered, getStory, getFollowupCatalog, canRemove, onRemove, onOpenArticle, onAdvance }) {
     if (!stories.length) {
-      root.replaceChildren(node("p", "empty", "No stories match these filters."));
+      const message = node("p", "empty", filtered ? "You’ve completed all stories matching these filters." : "You’re caught up on this lineup.");
+      message.setAttribute("role", "status");
+      message.tabIndex = -1;
+      root.replaceChildren(message);
       return;
     }
     const edition = editionDay(generated);
@@ -124,8 +143,8 @@ window.OpenbandLineup = (() => {
     const headingTitle = node("h1");
     const transport = node("div", "lineup-transport");
     const position = node("span", "lineup-position");
-    const previous = arrow("Previous story", -1, () => select(current - 1));
-    const next = arrow("Next story", 1, () => select(current + 1));
+    const previous = arrow("Previous unread set", -1, () => select((Math.floor(current / SET_SIZE) - 1) * SET_SIZE));
+    const next = arrow("Complete this set", 1, completeSet);
     transport.append(position, previous, next);
     heading.append(headingTitle, transport);
 
@@ -175,13 +194,8 @@ window.OpenbandLineup = (() => {
     }
     index.setAttribute("aria-label", "Stories in this set");
     const indexHead = node("div", "lineup-index-head");
-    const setNav = node("div", "lineup-set-nav");
-    const setBack = arrow("Previous set", -1, () => select((Math.floor(current / SET_SIZE) - 1) * SET_SIZE));
-    const setNext = arrow("Next set", 1, () => select((Math.floor(current / SET_SIZE) + 1) * SET_SIZE));
-    setNav.append(setBack, setNext);
     const setLabel = node("h2", "lineup-index-title");
-    const mobileLabel = node("h2", "lineup-up-next", "Up next");
-    indexHead.append(setLabel, mobileLabel, setNav);
+    indexHead.append(setLabel);
     const rows = node("div", "lineup-rows");
     const browse = button("lineup-browse", "", () => {
       const previousPick = sequence[current];
@@ -226,6 +240,22 @@ window.OpenbandLineup = (() => {
       flip.hidden = articles.length < 2;
     }
 
+    function completeSet(event) {
+      if (event.detail > 1 || !lineup.isConnected) return;
+      const first = Math.floor(current / SET_SIZE) * SET_SIZE;
+      const batch = sequence.slice(first, first + SET_SIZE);
+      for (const story of batch) {
+        const key = completionKey(edition, story.id);
+        completionMemory.add(key);
+        try { if (edition) localStorage.setItem(key, "1"); }
+        catch (_) { /* Keep session progress when storage is unavailable. */ }
+      }
+      const following = sequence[first + SET_SIZE];
+      if (following) rememberPosition(following);
+      onAdvance();
+      root.querySelector(".lineup-transport button:last-child, .empty[role='status']")?.focus({ preventScroll: true });
+    }
+
     function drawSet() {
       const group = Math.floor(current / SET_SIZE);
       if (group !== renderedSet) {
@@ -234,14 +264,18 @@ window.OpenbandLineup = (() => {
         const first = group * SET_SIZE;
         const last = Math.min(first + SET_SIZE, sequence.length);
         setLabel.textContent = browsing ? "Stories " + (first + 1) + "–" + last : "In the lineup";
-        setNav.hidden = !browsing || sequence.length <= SET_SIZE;
+        const remaining = stories.length - (last - first);
+        position.textContent = (last - first) + " of " + stories.length + " unread";
+        previous.hidden = group === 0;
+        next.textContent = remaining ? "→" : "✓";
+        next.title = remaining ? "Mark this set complete and show the next stories" : "Mark the final set complete";
+        next.setAttribute("aria-label", next.title);
         browse.textContent = browsing ? "Back to " + picksTitle.toLowerCase() : "Browse all " + stories.length + " stories";
         const entries = sequence.slice(first, last).map((story, i) => {
           const at = first + i;
           const row = button("lineup-row", "", () => {
             select(at);
-            // On a phone selecting the row removes it from Up next. Put
-            // focus on the story the reader asked for, above that list.
+            // On mobile the selected story moves above the list.
             if (index.getBoundingClientRect().top >= feature.getBoundingClientRect().bottom - 1) storyLink.focus();
           });
           const copy = node("span", "lineup-row-copy");
@@ -255,14 +289,15 @@ window.OpenbandLineup = (() => {
       Array.from(rows.children).forEach((row, i) => {
         const at = group * SET_SIZE + i;
         row.setAttribute("aria-current", String(at === current));
-        row.dataset.earlier = String(at < current);
       });
-      const hasUpcomingRow = current + 1 < Math.min(sequence.length, (group + 1) * SET_SIZE);
-      index.classList.toggle("is-end-of-page", !hasUpcomingRow);
-      index.classList.toggle("is-last-pick", !hasUpcomingRow && setNav.hidden);
-      mobileLabel.textContent = hasUpcomingRow ? "Up next" : "Browse stories";
-      setBack.disabled = group === 0;
-      setNext.disabled = (group + 1) * SET_SIZE >= sequence.length;
+    }
+
+    function rememberPosition(story) {
+      if (!edition) return;
+      const saved = { edition, id: story.id, mode: browsing ? "all" : "picks" };
+      positionMemory.set(key, saved);
+      try { localStorage.setItem(key, JSON.stringify(saved)); }
+      catch (_) { /* Storage is optional. */ }
     }
 
     async function select(at, remember = true) {
@@ -270,17 +305,8 @@ window.OpenbandLineup = (() => {
       const revision = ++request;
       current = at;
       const story = sequence[at];
-      if (remember && edition) {
-        const saved = { edition, id: story.id, mode: browsing ? "all" : "picks" };
-        positionMemory.set(key, saved);
-        try { localStorage.setItem(key, JSON.stringify(saved)); }
-        catch (_) { /* Storage is optional. */ }
-      }
+      if (remember) rememberPosition(story);
       drawSet();
-      position.textContent = (at + 1) + " of " + sequence.length;
-      position.setAttribute("aria-label", "Story " + position.textContent);
-      previous.disabled = at === 0;
-      next.disabled = at === sequence.length - 1;
       cover.dataset.art = art.dataset.art = topicOf(story);
       compare.href = "#compare/" + encodeURIComponent(story.id);
       saveSlot.replaceChildren(window.OpenbandSaves.button(story, () => getStory(story.id)));
@@ -307,7 +333,9 @@ window.OpenbandLineup = (() => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
       const fromRow = event.target.closest(".lineup-row");
-      select(current + (event.key === "ArrowLeft" ? -1 : 1));
+      const at = current + (event.key === "ArrowLeft" ? -1 : 1);
+      if (at < 0 || Math.floor(at / SET_SIZE) !== Math.floor(current / SET_SIZE)) return;
+      select(at);
       if (fromRow) {
         const selectedRow = rows.querySelector('[aria-current="true"]');
         if (selectedRow?.offsetWidth) selectedRow.focus();
@@ -317,5 +345,5 @@ window.OpenbandLineup = (() => {
     select(current, false);
   }
 
-  return { mount, topicOf };
+  return { mount, topicOf, unreadStories };
 })();
