@@ -44,6 +44,7 @@ const otherTitles = [
   'Bank announces an interest rate change',
   'Film festival releases its schedule',
   'France hosts a summit on Ukraine',
+  ...Array.from({ length: 6 }, (_, i) => 'NASA mission update ' + (i + 1)),
 ];
 const otherStories = otherTitles.map((title, i) => {
   const articles = [first, repeated].map((article, j) => ({
@@ -158,7 +159,7 @@ export async function checkIllustrated(page, origin, width) {
       'The first six should span topics ahead of another highly ranked science story');
     if (width === 390) {
       assert.ok(!(await initialRows.allTextContents()).some(text => text.includes(first.title)));
-      await lineup.getByText('Up next', { exact: true }).waitFor();
+      await lineup.getByRole('heading', { name: 'In the lineup' }).waitFor();
     }
     await lineup.getByText('In brief', { exact: true }).waitFor();
     await lineup.getByText(first.summary, { exact: true }).waitFor();
@@ -216,12 +217,50 @@ export async function checkIllustrated(page, origin, width) {
     await backTo('lineup');
     await reader.waitFor({ state: 'hidden' });
 
-    await lineup.getByRole('button', { name: /Browse all 8 stories/i }).click();
+    await lineup.getByRole('button', { name: /Browse all 14 stories/i }).click();
     await lineup.getByRole('heading', { name: 'Full edition', exact: true }).waitFor();
     await lineup.getByRole('heading', { name: otherTitles[0], exact: true }).waitFor();
     await page.getByRole('link', { name: 'Blindspots', exact: true }).click();
     const flagged = page.locator('.story-line').filter({ hasText: blindspot.title });
     await flagged.getByText(/Left 4 of 20.*20%.*Right 1 of 20.*5%/i).waitFor();
+
+    await page.getByRole('link', { name: 'Lineup', exact: true }).click();
+    await lineup.getByRole('button', { name: /Back to today’s six/i }).click();
+    const rowTitles = lineup.locator('.lineup-row-title');
+    const firstBatch = await rowTitles.allTextContents();
+    assert.equal(firstBatch.length, 6);
+    await lineup.locator('.lineup-row').nth(3).click();
+    await lineup.getByRole('heading', { name: firstBatch[3], exact: true }).waitFor();
+    assert.deepEqual(await rowTitles.allTextContents(), firstBatch);
+    const advance = lineup.getByRole('button', { name: 'Mark this set complete and show the next stories' });
+    await advance.click();
+    await lineup.getByText('6 of 8 unread', { exact: true }).waitFor();
+    const secondBatch = await rowTitles.allTextContents();
+    assert.equal(secondBatch.length, 6);
+    assert.ok(secondBatch.every(title => !firstBatch.includes(title)));
+    await page.reload();
+    await advance.waitFor();
+    assert.deepEqual(await rowTitles.allTextContents(), secondBatch);
+    await page.getByRole('link', { name: 'Blindspots', exact: true }).click();
+    await page.getByText('You’ve completed all the blindspot stories in this edition.').waitFor();
+
+    await page.getByRole('link', { name: 'Lineup', exact: true }).click();
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
+    const search = page.getByRole('searchbox');
+    await search.fill(blindspot.title);
+    await page.getByText('You’ve completed all stories matching these filters.').waitFor();
+    await search.fill('');
+    await advance.click();
+    await lineup.getByText('2 of 2 unread', { exact: true }).waitFor();
+    const lastBatch = await rowTitles.allTextContents();
+    assert.equal(new Set([...firstBatch, ...secondBatch, ...lastBatch]).size, edition.stories.length);
+    await lineup.getByRole('button', { name: 'Mark the final set complete' }).click();
+    const caughtUp = page.getByText('You’re caught up on this lineup.');
+    await caughtUp.waitFor();
+    assert.ok(await caughtUp.evaluate(node => node === document.activeElement));
+    await page.reload();
+    await caughtUp.waitFor();
+    assert.equal(await rowTitles.count(), 0);
 
     await page.getByRole('link', { name: 'Deep reads', exact: true }).click();
     await page.getByRole('button', { name: 'Semafor', exact: true }).click();
@@ -253,7 +292,7 @@ export async function checkIllustrated(page, origin, width) {
     await savedStory.waitFor();
     await savedArticle.waitFor();
     assert.equal(await page.getByRole('link', { name: 'Earlier saved articles' }).getAttribute('href'), '/app?page=saved');
-    currentEdition = { ...edition, stories: otherStories, reads: [] };
+    currentEdition = { ...edition, meta: { ...edition.meta, generated: '2026-12-10T12:00:00Z' }, stories: otherStories, reads: [] };
     await page.reload();
     await savedStory.click();
     await expectReader(first.title);
@@ -278,7 +317,7 @@ export async function checkIllustrated(page, origin, width) {
     await reader.getByRole('heading', { level: 1, name: /no longer|unavailable/i }).waitFor();
     await backTo('lineup');
     await reader.waitFor({ state: 'hidden' });
-    await lineup.waitFor();
+    await lineup.getByText('6 of 13 unread', { exact: true }).waitFor();
     expireNextEdition = true;
     await page.reload();
     await page.locator('#sign-in-email').waitFor();

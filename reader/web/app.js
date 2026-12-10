@@ -968,35 +968,46 @@ async function renderStories(onlyBlindspots) {
   }
   if (epoch !== state.epoch) return;
   state.meta = payload.meta;
-  state.total = payload.total;
-  updateChrome();
+  function remainingStories() {
+    const stories = window.OpenbandLineup.unreadStories(payload.stories, payload.meta.generated);
+    state.total = stories.length;
+    updateChrome();
+    return stories;
+  }
   if (!onlyBlindspots && payload.stories.length) {
-    window.OpenbandLineup.mount(view, {
-      stories: payload.stories,
+    const drawLineup = () => window.OpenbandLineup.mount(view, {
+      stories: remainingStories(),
       generated: payload.meta.generated,
       filtered: Boolean(params.get("q").trim()) || params.get("sort") !== "rank" || params.get("min_outlets") !== "2",
       getFollowupCatalog,
       getStory: id => Data.story(id),
       onOpenArticle: recordRead,
+      onAdvance: drawLineup,
       canRemove: story => story.added_by && Added.all().some(s => s.id === story.id),
       onRemove: id => { Added.remove(id); show("stories"); },
     });
+    drawLineup();
     return;
   }
+  const stories = remainingStories();
   const pageSize = 7;
-  const pages = Math.max(1, Math.ceil(payload.stories.length / pageSize));
+  const pages = Math.max(1, Math.ceil(stories.length / pageSize));
   state.page = Math.min(state.page, pages - 1);
   const draw = () => {
     view.replaceChildren();
     if (onlyBlindspots) {
       view.append(el("h1", "page-title", "Blindspots"), el("p", "section-note", "Stories with uneven coverage across the outlets in this edition."));
     }
-    if (!payload.stories.length) {
+    if (onlyBlindspots && payload.stories.length && !stories.length) {
+      view.appendChild(el("p", "empty", "You’ve completed all the blindspot stories in this edition."));
+      return;
+    }
+    if (!stories.length) {
       view.appendChild(el("p", "empty", onlyBlindspots ? "No stories meet the blindspot threshold in this edition." : "No stories match these filters."));
       return;
     }
     const start = state.page * pageSize;
-    const slice = payload.stories.slice(start, start + pageSize);
+    const slice = stories.slice(start, start + pageSize);
     slice.forEach(story => view.appendChild(blindspotCard(story)));
     if (pages > 1) {
       const pager = el("nav", "pager");
