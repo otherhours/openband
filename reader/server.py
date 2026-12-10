@@ -211,6 +211,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(503, {"error": "still fetching the first batch — retry shortly",
                                     "refreshing": _state["refreshing"]})
 
+        if path == "/api/newsletters":
+            return self._send(200, data.get("newsletters", []))
+
         if path == "/api/reads":
             return self._send(200, {"reads": data.get("reads", [])})
 

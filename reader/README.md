@@ -8,6 +8,8 @@ Openband is a newsreader for browsing the day's headlines, choosing a piece to r
 
 Openband builds on Just-Rice's Groundish News feed collection, story clustering and coverage analysis. [Upstream repository](https://github.com/Just-Rice/groundish-news)
 
+The **Newsletter** tab collects up to three recent public issues each from Tedium, GameDiscoverCo, Dense Discovery, and Construction Physics when the edition builds. Expand a title to read the text and links its feed supplied. If a publisher is unavailable, its last cached issues or a labeled archive pick remain available.
+
 ## Run locally
 
 Edition builds use Python 3.12 and Deno 2.9.8. Run these commands from the `reader/` directory with both on your path.

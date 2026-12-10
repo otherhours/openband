@@ -9,6 +9,7 @@ import article_text
 import feeds
 import gdelt
 import llm_summary
+import newsletters
 from reading_desk import select_reads
 import sources
 
@@ -84,10 +85,11 @@ def run(max_age=0, min_outlets=2, log=print):
     reads = select_reads(articles)
     meta["article_text"] = article_text.enrich(stories, reads, log=log)
     meta["summaries"] = summary_stats
+    publications = newsletters.gather(log=log)
     meta["seconds"] = round(time.time() - started, 1)
 
     payload = {"meta": meta, "stories": stories, "reads": reads,
-               "sources": sources.SOURCES, "report": report}
+               "sources": sources.SOURCES, "report": report, "newsletters": publications}
     os.makedirs(DATA, exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w") as fh:

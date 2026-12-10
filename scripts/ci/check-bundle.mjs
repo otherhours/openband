@@ -12,6 +12,7 @@ const app = await readFile(join(output, 'app.html'), 'utf8');
 assert.match(app, /<html\b[^>]*\bdata-hosted\b/);
 assert.match(app, /id="read-tab"/);
 assert.match(app, /data-view="watch"/);
+assert.match(app, /data-view="newsletter"/);
 assert.match(app, /href="\/illustrated\/openband\.css"/);
 for (const file of ['app.js', 'reading-desk.css', 'lineup.js', 'watch.js', 'art/science.webp', 'fonts/Geist.woff2']) {
   assert.deepEqual(await readFile(join(output, 'illustrated', file)), await readFile(join('reader/web', file)), file);

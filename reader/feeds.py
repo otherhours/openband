@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 import sources
-from feed_text import publisher_paragraphs
+from feed_text import newsletter_body, publisher_paragraphs, web_url
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "cache")
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -117,8 +117,7 @@ def fetch_raw(url, max_age=0):
     return data
 
 
-def parse(data, source):
-    """Feed bytes -> list of article dicts stamped with their source metadata."""
+def _entries(data):
     try:
         root = ET.fromstring(data)
     except ET.ParseError:
@@ -126,7 +125,34 @@ def parse(data, source):
         cleaned = re.sub(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", b"", data)
         root = ET.fromstring(cleaned)
 
-    nodes = [el for el in root.iter() if _strip_ns(el.tag) in ("item", "entry")]
+    return (el for el in root.iter() if _strip_ns(el.tag) in ("item", "entry"))
+
+
+def newsletter_issues(data, limit=3):
+    items = []
+    for node in _entries(data):
+        url = web_url(_link(node))
+        title = _text(_find(node, "title"))
+        if title and url:
+            stamp = _published(node)
+            published = stamp.astimezone(timezone.utc).isoformat() if stamp else ""
+            items.append((published, title, url, node))
+    seen = set()
+    issues = []
+    for published, title, url, node in sorted(items, key=lambda row: row[0], reverse=True):
+        if url in seen:
+            continue
+        seen.add(url)
+        paragraphs, links = newsletter_body(node, url)
+        issues.append(dict(title=title, url=url, published=published, paragraphs=paragraphs, links=links))
+        if len(issues) == limit:
+            break
+    return issues
+
+
+def parse(data, source):
+    """Feed bytes -> list of article dicts stamped with their source metadata."""
+    nodes = _entries(data)
     is_gnews = "news.google.com" in source["url"]
     out, seen = [], set()
 
