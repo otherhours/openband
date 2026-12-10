@@ -73,6 +73,12 @@ Object.assign(blindspot, {
 const edition = {
   meta: { generated: published, pools: { left: 20, center: 8, right: 20 } },
   sources: [], stories: [story, ...otherStories], reads: [followup],
+  newsletters: [{
+    name: 'Test letter', topic: 'Design', status: 'feed',
+    issues: [{ title: 'A better type specimen', url: 'https://example.org/letter', published,
+      paragraphs: ['How to compare typefaces in a reading app.'],
+      links: [{ label: 'Specimen', url: 'https://example.org/specimen' }] }],
+  }],
 };
 
 // Exercise the same production entry point as an authenticated reader. Only
@@ -139,6 +145,24 @@ export async function checkIllustrated(page, origin, width) {
     assert.match(await cover.evaluate(el => getComputedStyle(el).backgroundImage), /\/illustrated\/art\/science\.webp/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: 'reading-checks/illustrated-' + width + '.png', fullPage: true });
+
+    const newsletter = page.getByRole('navigation', { name: 'Edition', exact: true })
+      .getByRole('button', { name: 'Newsletter', exact: true });
+    await newsletter.click();
+    const newsletterTitle = page.getByRole('heading', { name: 'Newsletter', exact: true, level: 1 });
+    await newsletterTitle.waitFor();
+    await page.locator('.newsletter-publication summary').filter({ hasText: 'A better type specimen' }).click();
+    await page.getByText('How to compare typefaces in a reading app.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('link', { name: /Specimen ↗/ }).getAttribute('href'), 'https://example.org/specimen');
+    assert.equal(new URL(page.url()).hash, '#newsletter');
+    assert.equal(await newsletter.getAttribute('aria-current'), 'page');
+    assert.equal(await page.locator('#read-tools').isVisible(), false);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.reload();
+    await newsletterTitle.waitFor();
+
+    await page.goBack();
+    await page.getByRole('heading', { name: first.title, exact: true }).waitFor();
 
     const lineup = page.locator('.lineup');
     const headline = lineup.getByRole('link', { name: first.title, exact: true });

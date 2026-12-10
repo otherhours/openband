@@ -115,7 +115,7 @@ verify-reader:
     - deno cache --frozen reader/index_text.ts
   cache:
     key: reader-text-v1-$CI_COMMIT_REF_SLUG
-    paths: [reader/data/cache/article-text-v1.json]
+    paths: [reader/data/cache/article-text-v1.json, reader/data/cache/newsletters.json]
 
 reader-preview:
   extends: .index-reader

@@ -81,6 +81,13 @@ const Data = {
     return (await res.json()).reads;
   },
 
+  async newsletters() {
+    if (this.mode !== "server") return this.bundle.newsletters || [];
+    const response = await fetch("api/newsletters");
+    if (!response.ok) throw new Error("Couldn’t load the newsletters. Try again shortly.");
+    return response.json();
+  },
+
   async sources() {
     if (this.mode === "server") return (await fetch("api/sources")).json();
     return { sources: this.bundle.sources, meta: this.bundle.meta,
@@ -1030,6 +1037,63 @@ async function renderStories(onlyBlindspots) {
   draw();
 }
 
+function newsletterIssue(issue, publication) {
+  const entry = el("details", "desk-entry");
+  entry.setAttribute("name", "newsletter-issue");
+  const summary = el("summary");
+  const date = readerDate(issue.published?.length === 10 ? issue.published + "T12:00:00" : issue.published);
+  if (date) {
+    const when = el("time", "desk-date", date);
+    when.dateTime = issue.published;
+    summary.append(when);
+  }
+  summary.append(el("span", "desk-title", issue.title));
+  const copy = el("div", "desk-preview");
+  entry.append(summary, copy);
+  entry.addEventListener("toggle", () => {
+    if (!entry.open || copy.hasChildNodes()) return;
+    for (const paragraph of issue.paragraphs || []) copy.append(el("p", null, paragraph));
+    const links = el("ul", "newsletter-links");
+    for (const item of issue.links || []) {
+      const link = sourceLink(item.url, item.label);
+      if (!link) continue;
+      const row = el("li");
+      row.append(link);
+      links.append(row);
+    }
+    if (links.childElementCount) copy.append(el("h3", null, "Links in this issue"), links);
+    const original = sourceLink(issue.url, "Read at " + publication);
+    if (original) copy.append(original);
+  });
+  return entry;
+}
+
+async function renderNewsletters(root) {
+  const section = el("section", "desk newsletter");
+  section.append(el("h1", "desk-heading", "Newsletter"));
+  root.replaceChildren(section);
+  let publications;
+  try {
+    publications = await Data.newsletters();
+  } catch (error) {
+    section.append(el("p", "empty", error.message));
+    return;
+  }
+  if (!section.isConnected) return;
+  if (!publications.length) section.append(el("p", "empty", "No newsletter issues in this edition."));
+  for (const publication of publications) {
+    const group = el("section", "newsletter-publication");
+    const header = el("header");
+    header.append(el("h2", null, publication.name), el("p", null, publication.topic));
+    if (publication.status === "archive") header.append(el("small", null, "Archive pick · Feed unavailable"));
+    if (publication.status === "cached") header.append(el("small", null, "Last available issues"));
+    const issues = el("div");
+    for (const issue of publication.issues) issues.append(newsletterIssue(issue, publication.name));
+    group.append(header, issues);
+    section.append(group);
+  }
+}
+
 async function renderDesk() {
   const root = $("#view");
   root.replaceChildren(loading("Gathering articles…"));
@@ -1319,25 +1383,29 @@ function updateChrome() {
 }
 
 function show(view) {
-  const known = ["stories", "blindspots", "reads", "watch", "saved", "sources", "bias", "about"];
+  const known = ["stories", "blindspots", "reads", "watch", "newsletter", "saved", "sources", "bias", "about"];
   if (!known.includes(view)) view = "stories";
   if (state.view !== view) state.page = 0;
   if (["stories", "blindspots", "reads", "saved"].includes(view)) state.readView = view;
   state.view = state.rendered = view;
   state.epoch++;
-  const watch = view === "watch";
+  const read = view !== "watch" && view !== "newsletter";
   document.body.dataset.view = view;
-  $("#read-tab").setAttribute("aria-current", watch ? "false" : "page");
-  document.querySelector('.destinations [data-view="watch"]').setAttribute("aria-current", watch ? "page" : "false");
+  $("#read-tab").setAttribute("aria-current", read ? "page" : "false");
+  for (const tab of document.querySelectorAll(".destinations [data-view]")) {
+    tab.setAttribute("aria-current", tab.dataset.view === view ? "page" : "false");
+  }
   document.querySelectorAll(".subnav a").forEach(tab => tab.setAttribute("aria-current", tab.dataset.view === view ? "page" : "false"));
-  $("#read-tools").hidden = watch;
+  $("#read-tools").hidden = !read;
   $("#filter-trigger").hidden = view !== "stories";
   $("#filters").hidden = view !== "stories" || $("#filter-trigger").getAttribute("aria-expanded") !== "true";
   $("#result-count").textContent = "";
   if (!$("#main").hidden) window.scrollTo(0, 0);
   const root = $("#view");
   if (view === "stories" || view === "blindspots") renderStories(view === "blindspots");
-  else if (watch) {
+  else if (view === "newsletter") {
+    renderNewsletters(root);
+  } else if (view === "watch") {
     const container = el("div");
     root.replaceChildren(container);
     window.OpenbandWatch.mount(container, {
@@ -1397,7 +1465,7 @@ function readingRoute(fragment) {
 }
 
 const editionTitle = document.title;
-const destinations = {stories: "lineup", blindspots: "blindspots", reads: "deep reads", saved: "saved", watch: "watch"};
+const destinations = {stories: "lineup", blindspots: "blindspots", reads: "deep reads", saved: "saved", watch: "watch", newsletter: "newsletter"};
 const sessionPrefix = Date.now().toString(36);
 let entryNumber = 0;
 let visit;

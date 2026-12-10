@@ -39,7 +39,7 @@ def build(payload):
 
     return {
         "meta": payload["meta"], "stories": stories, "sources": sources,
-        "reads": payload.get("reads", []),
+        "reads": payload.get("reads", []), "newsletters": payload.get("newsletters", []),
         "static": True, "built": time.time(),
         # Shipped so on-demand summaries written in the browser use exactly the
         # same instructions and model order as the Python path — one source of
@@ -78,7 +78,7 @@ def main():
     args = parser.parse_args()
     max_age = args.max_age
     payload = pipeline.load()
-    if not payload or "article_text" not in payload["meta"] or (time.time() - Path(pipeline.OUT).stat().st_mtime) > max_age:
+    if not payload or "newsletters" not in payload or "article_text" not in payload["meta"] or (time.time() - Path(pipeline.OUT).stat().st_mtime) > max_age:
         payload = pipeline.run(max_age=max_age)
 
     bundle = build(payload)
