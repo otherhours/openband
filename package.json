@@ -6,7 +6,8 @@
     "build": "node scripts/build-pages.mjs && node scripts/build-sample.mjs"
   },
   "devDependencies": {
-    "astro": "7.4.14"
+    "astro": "7.4.14",
+    "diff": "file:vendor/astro-word-diff"
   },
   "type": "module",
   "dependencies": {
@@ -15,6 +16,9 @@
     "react-dom": "^19.3.1"
   },
   "overrides": {
+    "astro@7.4.14": {
+      "diff": "npm:@openband/astro-word-diff@1.0.0"
+    },
     "svgo": {
       "css-select": "7.0.0",
       "css-what": "8.1.0"

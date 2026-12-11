@@ -15,13 +15,11 @@ MAX_BYTES = 8 * 1024 * 1024
 PUBLICATIONS = [
     ("Tedium", "Internet history", "https://feed.tedium.co/",
      "Seeing Red", "https://tedium.co/2026/12/06/tedium-red-custom-cms-astro-platform/", "2026-12-06"),
-    ("GameDiscoverCo", "How games find players", "https://newsletter.gamediscover.co/feed",
-     "How Horses Of Hoofprint Bay rode a niche to 50k sales, quick...",
-     "https://newsletter.gamediscover.co/p/how-horses-of-hoofprint-bay-rode", "2026-12-01"),
+    ("KrebsOnSecurity", "Cybercrime and security investigations", "https://krebsonsecurity.com/feed/",
+     "Lawmakers Probe Data Security at ID Verification Firms",
+     "https://krebsonsecurity.com/2026/12/lawmakers-probe-data-security-at-id-verification-firms/", "2026-12-02"),
     ("Web Curios", "Unusual finds from around the web", "https://webcurios.co.uk/feed/",
      "Webcurios 04/12/26", "https://webcurios.co.uk/webcurios-04-12-26/", "2026-12-04"),
-    ("Construction Physics", "Engineering and infrastructure", "https://www.construction-physics.com/feed",
-     "The Invention Algorithm", "https://www.construction-physics.com/p/the-invention-algorithm", "2026-11-27"),
 ]
 
 
