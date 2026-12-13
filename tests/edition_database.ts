@@ -88,6 +88,29 @@ try {
     const watch = await store.illustratedEdition("watch") as typeof outage.watch;
     assert.deepEqual(watch.videos.map(video => video.id), ["seed-video4", "current-id3"]);
     assert.equal(watch.videos[0].thumbnail, "https://i.ytimg.com/vi/seed-video4/mqdefault.jpg");
+    const corrected = readerPayload({
+      ...outage.news,
+      meta: { generated: "2026-12-05T12:00:00Z" },
+      reads: [{ id: "read-5", title: "Café 😀", paragraphs: ["x\0y", "\ud800", "\udfff", "\\u0000"] }],
+    }, {
+      ...outage.watch,
+      videos: [{ ...outage.watch.videos[0], title: "Updated", duration_seconds: 600 }],
+      stale_channels: [],
+    });
+    assert.equal(await publishReader(admin, corrected), true);
+    const repaired = await store.illustratedEdition("news") as typeof corrected.news;
+    assert.deepEqual(repaired.reads, [{
+      id: "read-5", title: "Café 😀", paragraphs: ["x�y", "�", "�", "\\u0000"],
+    }]);
+    assert.throws(() => readerPayload({ ...corrected.news, reads: [{ id: "x\0" }] }, corrected.watch), /Invalid Unicode/);
+    assert.deepEqual(await store.illustratedEdition("news"), corrected.news);
+    const repeatedSeed = edition(6, "seed-video4", true);
+    assert.equal(await publishReader(admin, repeatedSeed), true);
+    const retained = await store.illustratedEdition("watch") as typeof outage.watch;
+    assert.deepEqual(retained.videos, corrected.watch.videos);
+    const recovered = edition(7, "seed-video4");
+    assert.equal(await publishReader(admin, recovered), true);
+    assert.deepEqual(await store.illustratedEdition("watch"), recovered.watch);
     const [access] = await admin`
       SELECT has_table_privilege('daymark_app', 'daymark.illustrated_edition', 'SELECT') AS can_read,
         has_table_privilege('daymark_app', 'daymark.illustrated_edition', 'UPDATE') AS can_write`;

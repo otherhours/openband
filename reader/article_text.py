@@ -23,8 +23,8 @@ def fetch_batch(targets):
 
 def enrich(stories, reads, log=print, fetch=fetch_batch, cache_path=CACHE):
     # Try the front-page leads and dedicated reads before alternate coverage.
-    leads = (article for story in stories for article in story["articles"]
-             if article["title"] == story["title"] and article["source"] == story["title_source"])
+    leads = [article for story in stories for article in story["articles"]
+             if article["title"] == story["title"] and article["source"] == story["title_source"]]
     members = (article for story in stories for article in story["articles"])
     groups = defaultdict(list)
     for article in chain(leads, reads, members):
@@ -57,6 +57,9 @@ def enrich(stories, reads, log=print, fetch=fetch_batch, cache_path=CACHE):
     # build and leave the last published edition in place.
     results = fetch(targets) if targets else {}
     counts = Counter()
+    target_urls = {item["url"] for item in targets}
+    outcomes = dict(cached=0, refreshed=0, no_new_body=0, deferred=0)
+    retained = 0
     next_cache = {}
     for url, copies in groups.items():
         title = copies[0]["title"]
@@ -64,13 +67,22 @@ def enrich(stories, reads, log=print, fetch=fetch_batch, cache_path=CACHE):
         if entry and entry["title"] != title:
             entry = None
         body = entry and entry["body"]
-        if url in results:
-            # An outage on refresh should not discard an existing good copy.
-            body = results[url] or body
-            entry = {"checked": now, "title": title, "body": body}
+        if url not in target_urls:
+            outcomes["cached"] += 1
+        elif url not in results:
+            outcomes["deferred"] += 1
+        else:
+            fresh = results[url]
+            outcomes["refreshed" if fresh else "no_new_body"] += 1
+            # Keep retry timing separate from the last known successful fetch.
+            last_success = now if fresh else (entry or {}).get("last_success")
+            if not fresh and body:
+                retained += 1
+            body = fresh or body
+            entry = {"checked": now, "last_success": last_success, "title": title, "body": body}
         if entry:
             next_cache[url] = entry
-        source = "feed_fallback"
+        source = "unavailable"
         body_length = sum(map(len, body["paragraphs"])) if body else 0
         for article in copies:
             existing = article.get("paragraphs", [])
@@ -79,12 +91,22 @@ def enrich(stories, reads, log=print, fetch=fetch_batch, cache_path=CACHE):
                 source = body["text_source"]
             elif existing:
                 article["text_source"] = "feed"
+                if source == "unavailable" and any(line.strip() for line in existing):
+                    source = "feed_fallback"
         counts[source] += 1
 
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=cache_path.parent, delete=False) as file:
         json.dump(next_cache, file, separators=(",", ":"))
     os.replace(file.name, cache_path)
-    stats = {**counts, "urls": len(groups), "deferred": len(targets) - len(results)}
+    # Each worker outcome counts one URL. Coverage counts the actual displayed
+    # copies, so a lead that is also a deep read contributes to both roles.
+    def coverage(rows):
+        with_text = sum(any(p.strip() for p in row.get("paragraphs", [])) for row in rows)
+        return {"total": len(rows), "with_text": with_text}
+
+    stats = {**counts, "urls": len(groups), "deferred": outcomes["deferred"],
+             "outcomes": outcomes, "retained_after_miss": retained,
+             "leads": coverage(leads), "reads": coverage(reads)}
     log(f"Article text: {stats}")
     return stats

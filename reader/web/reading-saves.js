@@ -11,6 +11,7 @@ window.OpenbandSaves = (() => {
   let mode;
   let ready = false;
   let loading;
+  let revision = 0;
   let list;
   let channel;
 
@@ -58,35 +59,54 @@ window.OpenbandSaves = (() => {
     return JSON.parse(localStorage.getItem(prefix() + id));
   }
 
+  function invalidate() {
+    revision++;
+    load().catch(() => {});
+  }
+
   async function load() {
     if (loading) return loading;
-    loading = (async () => {
-      let remote = [];
-      if (mode === "hosted") {
-        const response = await accountRequest("/api/reader/saved");
-        if (!response.ok) throw new Error("Couldn’t load saved items.");
-        remote = await response.json();
-      }
-      const local = [];
+    loading = Promise.resolve().then(async () => {
       try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (!key?.startsWith(prefix())) continue;
-          const id = key.slice(prefix().length);
-          if (!validId(id) || !deviceOnly(id)) continue;
-          try {
-            const record = localRecord(id);
-            if (record?.item?.id === id) local.push(record);
-          } catch { /* Skip an invalid entry while retaining the other bookmarks. */ }
+        let remote = [];
+        if (mode === "hosted") {
+          // Only apply a snapshot if no local acknowledgement or remote
+          // notification landed during the request. Coalesce bursts of changes.
+          let started;
+          do {
+            started = revision;
+            const response = await accountRequest("/api/reader/saved");
+            if (!response.ok) throw new Error("Couldn’t load saved items.");
+            remote = await response.json();
+          } while (started !== revision);
         }
-      } catch { /* Some portable editions disable local storage. */ }
-      items.clear();
-      for (const record of local.sort((a, b) => b.saved - a.saved)) items.set(record.item.id, summary(record.item));
-      for (const item of remote) items.set(item.id, item);
-      ready = true;
-      refresh();
-    })().finally(() => { loading = undefined; });
+        applySnapshot(remote);
+      } finally {
+        loading = undefined;
+      }
+    });
     return loading;
+  }
+
+  function applySnapshot(remote) {
+    const local = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key?.startsWith(prefix())) continue;
+        const id = key.slice(prefix().length);
+        if (!validId(id) || !deviceOnly(id)) continue;
+        try {
+          const record = localRecord(id);
+          if (record?.item?.id === id) local.push(record);
+        } catch { /* Skip an invalid entry while retaining the other bookmarks. */ }
+      }
+    } catch { /* Some portable editions disable local storage. */ }
+    items.clear();
+    for (const record of local.sort((a, b) => b.saved - a.saved)) items.set(record.item.id, summary(record.item));
+    for (const item of remote) items.set(item.id, item);
+    ready = true;
+    refresh();
   }
 
   function init(currentMode) {
@@ -95,12 +115,12 @@ window.OpenbandSaves = (() => {
       try {
         channel = new BroadcastChannel("openband.reader-changes");
         channel.addEventListener("message", event => {
-          if (event.data === "reader/saved") load().catch(() => {});
+          if (event.data === "reader/saved") invalidate();
         });
       } catch { /* A restricted browser can disable cross-tab updates. */ }
     }
     window.addEventListener("storage", event => {
-      if (!event.key || event.key.startsWith(prefix())) load().catch(() => {});
+      if (!event.key || event.key.startsWith(prefix())) invalidate();
     });
     return load().catch(() => {}); // A failed bookmark read must never block the edition.
   }
@@ -163,6 +183,7 @@ window.OpenbandSaves = (() => {
             throw new Error("Couldn’t update your saved items.");
           }
         }
+        revision++;
         items.delete(id);
         if (saving) {
           items = new Map([[id, summary(item)], ...items]);

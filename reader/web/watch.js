@@ -5,6 +5,8 @@
   const videoId = /^[\w-]{11}$/;
   const settingsKey = "openband.watch.creators.v1";
   const pageSize = 8;
+  // Detached Watch views and their callbacks can be collected after navigation.
+  const syncBySection = new WeakMap();
   let publishedEdition, publishedWatch;
 
   function element(tag, className, text) {
@@ -43,7 +45,7 @@
     try {
       const value = JSON.parse(localStorage.getItem(settingsKey));
       if (Array.isArray(value)) return value.filter(c => c && channelId.test(c.id) && typeof c.name === "string");
-    } catch (_) { /* Private browsing may disable persistent settings. */ }
+    } catch (_) { return undefined; } // Unreadable storage is different from an empty preference list.
     return null;
   }
 
@@ -148,18 +150,39 @@
     pager.setAttribute("aria-label", "Video pages");
     section.append(heading, editor, network, list, pager);
 
-    let preferences = readSettings();
+    let preferences = readSettings() ?? null;
+    const pendingFollows = new Map();
     let source = [];
     let uploads = new Map();
     let page = 0;
     let request = 0;
     let defaultChannels = new Set();
+    const stale = new Set();
     let ready = false;
     const channelOrder = () => (preferences ?? source).filter(c => c.enabled !== false);
 
-    function save() {
-      try { localStorage.setItem(settingsKey, JSON.stringify(preferences)); } catch (_) { /* Per-tab follows remain usable. */ }
+    function mergeFollows(latest) {
+      if (!pendingFollows.size) {
+        preferences = latest;
+        return;
+      }
+      const merged = new Map((latest ?? source).map(c => [c.id, c]));
+      for (const [id, change] of pendingFollows) {
+        merged.set(id, { ...change.channel, ...merged.get(id), enabled: change.enabled });
+      }
+      preferences = [...merged.values()];
     }
+
+    syncBySection.set(section, () => {
+      const latest = readSettings();
+      if (latest === undefined) return;
+      mergeFollows(latest);
+      page = 0;
+      const focus = document.activeElement?.dataset?.creator;
+      render();
+      if (focus) [...followed.children].find(child => child.dataset.creator === focus)?.focus();
+      refresh();
+    });
 
     function catalog() {
       const known = new Map(source.map(c => [c.id, c]));
@@ -168,11 +191,18 @@
     }
 
     function changeFollows(channel, enabled) {
-      const id = channel.id;
-      preferences = catalog().map(c => c.id === id ? { ...c, enabled } : c);
-      if (!preferences.some(c => c.id === id)) preferences.push({ ...channel, enabled });
+      // Another tab can commit before its storage event arrives. Rebase
+      // just this toggle (plus any unsaved local edits) on the latest list.
+      pendingFollows.set(channel.id, { channel, enabled });
+      const latest = readSettings();
+      mergeFollows(latest === undefined ? preferences : latest);
       page = 0;
-      save();
+      if (latest !== undefined) {
+        try {
+          localStorage.setItem(settingsKey, JSON.stringify(preferences));
+          pendingFollows.clear();
+        } catch (_) { /* Keep failed edits through the next external refresh. */ }
+      }
       window.dispatchEvent(new Event("openband:creators-changed"));
       render();
       refresh();
@@ -273,10 +303,24 @@
       }
     }
 
+    function showStale() {
+      const names = channelOrder().filter(c => stale.has(c.id)).map(c => c.name);
+      network.textContent = names.length ? "Latest uploads unavailable for " + names.join(", ") + "." : "";
+    }
+
     function accept(data, live = false) {
       if (!Array.isArray(data?.channels) || !Array.isArray(data?.videos)) throw new Error("Missing feed");
       mergeChannels(data.channels);
-      const fresh = new Set(data.channels.map(c => c.id).filter(id => !(data.stale_channels || []).includes(id)));
+      const unavailable = new Set(data.stale_channels || []);
+      const fresh = new Set();
+      for (const { id } of data.channels) {
+        if (unavailable.has(id)) stale.add(id);
+        else {
+          stale.delete(id);
+          fresh.add(id);
+        }
+      }
+      showStale();
       if (live) {
         const ids = new Set(data.videos.map(v => v.id));
         for (const v of uploads.values()) if (fresh.has(v.channel_id) && !ids.has(v.id)) uploads.delete(v.id);
@@ -293,23 +337,20 @@
 
     async function refresh() {
       const revision = ++request;
+      showStale();
       if (staticFeed) return;
       // The published edition already contains uploads for the default creators.
       // Fetch only the additional channels this reader follows.
       const ids = channelOrder().map(c => c.id).filter(id => !defaultChannels.has(id));
-      if (!ids.length && (hosted || preferences !== null)) { network.textContent = ""; return; }
+      if (!ids.length && (hosted || preferences !== null)) return;
       try {
-        const stale = new Set();
         for (let offset = 0; offset < Math.max(1, ids.length); offset += 32) {
           const url = new URL(new Request(hosted ? "/api/reader/uploads" : "api/watch").url);
           if (ids.length) url.searchParams.set("channels", ids.slice(offset, offset + 32).join(","));
           const data = await json(url);
           if (revision !== request || root.firstElementChild !== section) return;
           accept(data, true);
-          for (const id of data.stale_channels || []) stale.add(id);
         }
-        const channels = catalog().filter(c => stale.has(c.id)).map(c => c.name);
-        network.textContent = stale.size ? "Latest uploads unavailable for " + (channels.join(", ") || "some creators") + "." : "";
       } catch (_) {
         if (revision !== request || root.firstElementChild !== section) return;
         ready = true;
@@ -386,7 +427,9 @@
   }
 
   window.addEventListener("storage", event => {
-    if (event.key === settingsKey || event.key === null) window.dispatchEvent(new Event("openband:creators-changed"));
+    if (event.key !== settingsKey && event.key !== null) return;
+    for (const section of document.querySelectorAll(".ob-watch")) syncBySection.get(section)?.();
+    window.dispatchEvent(new Event("openband:creators-changed"));
   });
   window.OpenbandWatch = { mount, relatedFeed, showVideo, duration };
 })();

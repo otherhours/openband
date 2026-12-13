@@ -86,3 +86,47 @@ test('Supabase metadata must return the requested function and failures are reda
       error => /daymark Edge Function/.test(error.message) && !error.message.includes('private-test-sentinel'));
   }
 });
+
+test('preflight distinguishes permanent failures and redacts metadata on both providers', async () => {
+  for (const edge of [false, true]) {
+    for (const [failure, expected] of [
+      [() => new Response('hidden fixture', { status: 401 }), 'access denied'],
+      [() => new Response('hidden fixture', { status: 403 }), 'access denied'],
+      [() => new Response('hidden fixture', { status: 404 }), 'resource not found'],
+      [() => new Response('hidden fixture', { status: 429 }), 'rate limited'],
+      [() => new Response('hidden fixture'), 'invalid provider metadata'],
+      [() => { throw new Error('hidden fixture'); }, 'transport failure'],
+    ]) {
+      let calls = 0;
+      await assert.rejects(verifyReleaseTarget(env, async (url, request) => {
+        calls++;
+        assert.equal(request.method, 'GET');
+        return edge && url !== edgeEndpoint ? reply()(url) : failure();
+      }), error => {
+        const stage = edge ? 'Supabase daymark Edge Function' : 'Cloudflare Pages project';
+        assert.equal(error.message, `Could not verify ${stage} (${expected}).`);
+        return true;
+      });
+      assert.equal(calls, edge ? 2 : 1);
+    }
+  }
+});
+
+test('an unavailable metadata endpoint gets only one retry, without repeating completed checks', async () => {
+  const attempts = [];
+  await verifyReleaseTarget(env, async (url, request) => {
+    attempts.push([url === edgeEndpoint ? 'function' : 'pages', request.method]);
+    if (attempts.length === 2) return new Response(null, { status: 503 });
+    return reply()(url);
+  });
+  assert.deepEqual(attempts, [['pages', 'GET'], ['function', 'GET'], ['function', 'GET']]);
+  for (const [fail, expected] of [
+    [() => new Response('hidden fixture', { status: 502 }), 'temporary provider failure'],
+    [() => { throw new DOMException('hidden fixture', 'TimeoutError'); }, 'request timed out'],
+  ]) {
+    let calls = 0;
+    await assert.rejects(verifyReleaseTarget(env, () => { calls++; return fail(); }),
+      error => error.message === `Could not verify Cloudflare Pages project (${expected}).`);
+    assert.equal(calls, 2);
+  }
+});

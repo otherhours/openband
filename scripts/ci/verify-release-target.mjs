@@ -32,19 +32,44 @@ export function checkMigrationTarget(raw, ref) {
   }
 }
 
-async function getMetadata(url, token, fetcher) {
-  try {
-    const response = await fetcher(url, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
-    });
-    if (response.ok) return await response.json();
-  } catch {
-    // Provider responses and errors may contain account data or secret values.
+async function getMetadata(url, token, fetcher, stage) {
+  // Restrict diagnostics to fixed labels. Never log URLs, headers or response bodies.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const signal = AbortSignal.timeout(15000);
+    let reason;
+    let transient = false;
+    let response;
+    try {
+      response = await fetcher(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+        redirect: 'error',
+        signal,
+      });
+      if (response.ok) return await response.json();
+      const status = response.status;
+      if (status === 401 || status === 403) reason = 'access denied';
+      else if (status === 404) reason = 'resource not found';
+      else if (status === 429) reason = 'rate limited';
+      else if ([408, 500, 502, 503, 504].includes(status)) {
+        reason = 'temporary provider failure';
+        transient = true;
+      } else reason = 'unexpected HTTP response';
+      // Discard an unused error response before opening the next connection.
+      await response.body?.cancel().catch(() => {});
+    } catch (error) {
+      if (signal.aborted || error?.name === 'TimeoutError') {
+        reason = 'request timed out';
+        transient = true;
+      } else {
+        reason = response ? 'invalid provider metadata' : 'transport failure';
+      }
+    }
+    if (!transient || attempt === 1) {
+      throw new Error(`Could not verify ${stage} (${reason}).`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
-  return null;
 }
 
 export async function verifyReleaseTarget(env, fetcher = fetch) {
@@ -57,7 +82,7 @@ export async function verifyReleaseTarget(env, fetcher = fetch) {
   if (!env.SUPABASE_ACCESS_TOKEN) throw new Error('Set SUPABASE_ACCESS_TOKEN for the production project.');
 
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects/${pagesProject}`;
-  const data = await getMetadata(endpoint, env.CLOUDFLARE_API_TOKEN, fetcher);
+  const data = await getMetadata(endpoint, env.CLOUDFLARE_API_TOKEN, fetcher, 'Cloudflare Pages project');
   const result = data?.success === true ? data.result : null;
   if (result?.name !== pagesProject || result.production_branch !== 'main' ||
       result.subdomain !== 'openband.pages.dev') {
@@ -76,9 +101,9 @@ export async function verifyReleaseTarget(env, fetcher = fetch) {
   }
 
   const fn = await getMetadata(`https://api.supabase.com/v1/projects/${ref}/functions/daymark`,
-    env.SUPABASE_ACCESS_TOKEN, fetcher);
+    env.SUPABASE_ACCESS_TOKEN, fetcher, 'Supabase daymark Edge Function');
   if (fn?.slug !== 'daymark') {
-    throw new Error('Could not verify the existing daymark Edge Function in the configured Supabase project.');
+    throw new Error('Could not verify the existing daymark Edge Function (missing or mismatched function slug).');
   }
 }
 

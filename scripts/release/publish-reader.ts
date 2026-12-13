@@ -22,7 +22,50 @@ function rows(data: JsonObject, key: string): JsonObject[] {
   return value;
 }
 
-export function readerPayload(news: Json, watch: Json) {
+// PostgreSQL JSONB cannot represent NUL or unpaired UTF-16 surrogates.
+// Inspect decoded strings, preserving literal backslash escapes and valid pairs.
+function validText(value: string) {
+  return !value.includes("\0") && value.isWellFormed();
+}
+
+const proseFields = new Set(["title", "summary", "excerpt", "paragraphs"]);
+
+function checkedText(
+  value: Json,
+  counts: Map<string, number>,
+  field = "",
+): Json {
+  if (typeof value === "string") {
+    if (validText(value)) return value;
+    if (!proseFields.has(field)) {
+      throw Error("Invalid Unicode outside reader prose.");
+    }
+    counts.set(field, (counts.get(field) ?? 0) + 1);
+    return value.toWellFormed().replaceAll("\0", "\uFFFD");
+  }
+  if (Array.isArray(value)) {
+    const itemField = field === "paragraphs" ? field : "";
+    return value.map((entry) => checkedText(entry, counts, itemField));
+  }
+  if (!object(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => {
+      if (!validText(key)) {
+        throw Error("Invalid Unicode in reader key.");
+      }
+      return [key, checkedText(child, counts, key)];
+    }),
+  );
+}
+
+export function readerPayload(
+  news: Json,
+  watch: Json,
+  report: (message: string) => void = console.warn,
+) {
+  const counts = new Map<string, number>();
+  news = checkedText(news, counts);
+  watch = checkedText(watch, counts);
   if (!object(news) || !object(watch)) {
     throw Error("Expected two reader JSON objects.");
   }
@@ -62,6 +105,13 @@ export function readerPayload(news: Json, watch: Json) {
   ) {
     throw Error("Reader edition contains an invalid list of stale channels.");
   }
+  if (counts.size) {
+    report(
+      `Repaired reader prose fields: ${
+        JSON.stringify(Object.fromEntries(counts))
+      }`,
+    );
+  }
   return {
     generated,
     news,
@@ -94,7 +144,14 @@ export async function publishReader(
           videos.set(video.id, video);
         }
       }
-      for (const video of watch.videos) videos.set(video.id, video);
+      for (const video of watch.videos) {
+        // A checkout seed may be older than the last successful feed.
+        if (
+          watch.stale_channels.includes(video.channel_id) &&
+          videos.has(video.id)
+        ) continue;
+        videos.set(video.id, video);
+      }
       watch = {
         ...watch,
         videos: [...videos.values()].sort((a, b) =>

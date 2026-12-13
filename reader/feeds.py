@@ -11,6 +11,7 @@ import html
 import json
 import os
 import re
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -25,6 +26,7 @@ CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "ca
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 TIMEOUT = 20
+MAX_FEED_BYTES = 8 * 1024 * 1024
 TAG_RE = re.compile(r"<[^>]+>")
 WS_RE = re.compile(r"\s+")
 # Google News wraps titles as "Real headline - Outlet Name"
@@ -98,22 +100,58 @@ def _cache_path(url):
     return os.path.join(CACHE_DIR, hashlib.sha256(url.encode()).hexdigest() + ".xml")
 
 
-def fetch_raw(url, max_age=0):
-    """Return feed bytes, reusing a cached copy younger than `max_age` seconds."""
+def _read_feed(stream):
+    data = stream.read(MAX_FEED_BYTES + 1)
+    if len(data) > MAX_FEED_BYTES:
+        raise ValueError("feed exceeds the size limit")
+    return data
+
+
+def _check_xml(data):
+    if not any(_text(_find(node, "title")) for node in _entries(data)):
+        raise ValueError("feed contains no titled articles")
+
+
+def fetch_raw(url, max_age=0, *, validate=_check_xml):
+    """Return bounded bytes. Only a validated response can replace the cache."""
     path = _cache_path(url)
-    if max_age and os.path.exists(path) and time.time() - os.path.getmtime(path) < max_age:
-        with open(path, "rb") as fh:
-            return fh.read()
+    if max_age:
+        try:
+            with open(path, "rb") as fh:
+                if time.time() - os.fstat(fh.fileno()).st_mtime < max_age:
+                    data = _read_feed(fh)
+                    validate(data)
+                    return data
+        except (OSError, ValueError, ET.ParseError, LookupError):
+            # An invalid or interrupted legacy cache must not poison later runs.
+            pass
     req = urllib.request.Request(url, headers={
         "User-Agent": UA,
         "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
         "Accept-Language": "en-US,en;q=0.9",
     })
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-        data = resp.read()
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    with open(path, "wb") as fh:
-        fh.write(data)
+        data = _read_feed(resp)
+        length = resp.headers.get("Content-Length")
+        if length is not None and int(length) != len(data):
+            raise ValueError("incomplete feed response")
+    validate(data)
+    temporary = None
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=CACHE_DIR, delete=False) as fh:
+            temporary = fh.name
+            fh.write(data)
+        os.replace(temporary, path)
+    except OSError:
+        # The current feed remains usable even if caching is unavailable.
+        pass
+    finally:
+        if temporary:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
     return data
 
 
@@ -201,8 +239,15 @@ def syndicated_post(max_age):
     """Adapt Feedly's copy of the Post's world RSS metadata to the normal parser."""
     stream_id = "feed/" + sources.POST_WORLD
     query = urllib.parse.urlencode({"streamId": stream_id, "count": 70})
-    stream = json.loads(fetch_raw("https://cloud.feedly.com/v3/streams/contents?" + query, max_age))
-    if stream.get("id") != stream_id or not isinstance(stream.get("items"), list):
+    data = fetch_raw("https://cloud.feedly.com/v3/streams/contents?" + query, max_age,
+                     validate=_syndicated_xml)
+    return _syndicated_xml(data)
+
+
+def _syndicated_xml(data):
+    stream = json.loads(data)
+    if (not isinstance(stream, dict) or stream.get("id") != "feed/" + sources.POST_WORLD
+            or not isinstance(stream.get("items"), list)):
         raise ValueError("unexpected syndicated Post feed")
     channel = ET.Element("channel")
     for record in stream["items"]:

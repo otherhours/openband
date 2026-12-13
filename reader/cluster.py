@@ -46,7 +46,7 @@ MAX_BLOCK_DF = 0.06
 MIN_BLOCK_DF = 2
 SIM_THRESHOLD = 0.32
 MIN_SHARED = 2          # candidate pairs must share at least this many tokens
-MAX_GAP_DAYS = 6.0      # never merge articles this far apart in time
+MAX_GAP_DAYS = 6.0      # maximum inclusive span of known dates in one story
 
 
 def tokenize(text):
@@ -62,8 +62,9 @@ def build_vectors(articles, summary_weight=0.35):
         counts = defaultdict(float)
         for tok in tokenize(art["title"]):
             counts[tok] += 1.0
-        for tok in tokenize(art.get("summary") or ""):
-            counts[tok] += summary_weight
+        if summary_weight > 0:
+            for tok in tokenize(art.get("summary") or ""):
+                counts[tok] += summary_weight
         raw.append(counts)
         for tok in counts:
             df[tok] += 1
@@ -74,7 +75,10 @@ def build_vectors(articles, summary_weight=0.35):
         vec = {}
         for tok, tf in counts.items():
             idf = math.log(1.0 + n / df[tok])
-            vec[tok] = (1.0 + math.log(tf)) * idf
+            # A summary can contribute less than one occurrence. Preserve that
+            # fraction so a single match adds evidence instead of subtracting it.
+            weight = tf if tf < 1.0 else 1.0 + math.log(tf)
+            vec[tok] = weight * idf
         norm = math.sqrt(sum(w * w for w in vec.values())) or 1.0
         vectors.append({t: w / norm for t, w in vec.items()})
     return vectors, df
@@ -107,12 +111,19 @@ def candidate_pairs(articles, vectors, df):
         if count < MIN_SHARED:
             continue
         ti, tj = articles[i].get("published_ts"), articles[j].get("published_ts")
-        if ti and tj and abs(ti - tj) > MAX_GAP_DAYS * 86400:
+        if ti is not None and tj is not None and abs(ti - tj) > MAX_GAP_DAYS * 86400:
             continue
         sim = cosine(vectors[i], vectors[j])
         if sim >= SIM_THRESHOLD:
             pairs.append((sim, i, j))
-    pairs.sort(reverse=True)
+    # Equal-scoring links can compete for the same bridge article. Use the
+    # unordered pair of article IDs so feed order cannot decide that tie.
+    def pair_order(pair):
+        score, i, j = pair
+        a, b = articles[i].get("id", ""), articles[j].get("id", "")
+        return score, min(a, b), max(a, b), i, j
+
+    pairs.sort(key=pair_order, reverse=True)
     return pairs
 
 
@@ -136,6 +147,11 @@ def cluster(articles, threshold=SIM_THRESHOLD):
     parent = list(range(len(articles)))
     centroid = [dict(v) for v in vectors]
     size = [1] * len(articles)
+    # Each root keeps only the known extremes. Undated articles add no bound.
+    bounds = []
+    for article in articles:
+        stamp = article.get("published_ts")
+        bounds.append(() if stamp is None else (stamp,))
 
     def find(x):
         while parent[x] != x:
@@ -147,6 +163,12 @@ def cluster(articles, threshold=SIM_THRESHOLD):
         ri, rj = find(i), find(j)
         if ri == rj:
             continue
+        # Pairwise checks alone let days 0 and 10 join through day 5.
+        dates = bounds[ri] + bounds[rj]
+        if dates:
+            earliest, latest = min(dates), max(dates)
+            if latest - earliest > MAX_GAP_DAYS * 86400:
+                continue
         # Average-link guard: the merged groups must still resemble each other.
         if cosine(centroid[ri], centroid[rj]) < threshold * 0.92:
             continue
@@ -154,6 +176,8 @@ def cluster(articles, threshold=SIM_THRESHOLD):
         big, small = (ri, rj) if size[ri] >= size[rj] else (rj, ri)
         parent[small] = big
         centroid[big] = merged
+        if dates:
+            bounds[big] = (earliest, latest)
         size[big] = size[ri] + size[rj]
 
     groups = defaultdict(list)

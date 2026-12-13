@@ -6,6 +6,8 @@ window.OpenbandLineup = (() => {
   const POSITION_KEY = "openband.lineup.position.v1";
   const positionMemory = new Map();
   const completionMemory = new Set();
+  const completionPrefix = "openband.lineup.completed.v1.";
+  let lastCleanup;
   const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
   const topics = [
@@ -55,11 +57,37 @@ window.OpenbandLineup = (() => {
 
   // Independent keys let two tabs complete different batches without overwriting each other.
   function completionKey(edition, id) {
-    return "openband.lineup.completed.v1." + edition + "." + id;
+    return completionPrefix + edition + "." + id;
+  }
+
+  function pruneCompletions(edition) {
+    const today = new Date();
+    const day = editionDay(today);
+    // Historical portable editions should never prune another edition’s progress.
+    if (lastCleanup === day || edition !== day) return;
+    lastCleanup = day;
+    const cutoff = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 14);
+    const expired = key => {
+      if (!key?.startsWith(completionPrefix)) return false;
+      const match = /^(\d{4})-(\d{1,2})-(\d{1,2})\.[\w-]+$/.exec(key.slice(completionPrefix.length));
+      if (!match) return false;
+      const date = new Date(+match[1], +match[2] - 1, +match[3]);
+      return date < cutoff && editionDay(date) === match[1] + "-" + match[2] + "-" + match[3];
+    };
+    for (const key of completionMemory) if (expired(key)) completionMemory.delete(key);
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (expired(key) && localStorage.getItem(key) === "1") keys.push(key);
+      }
+      for (const key of keys) localStorage.removeItem(key);
+    } catch { /* Retention never blocks reading. */ }
   }
 
   function unreadStories(stories, generated) {
     const edition = editionDay(generated);
+    pruneCompletions(edition);
     return stories.filter(story => {
       const key = completionKey(edition, story.id);
       if (completionMemory.has(key)) return false;

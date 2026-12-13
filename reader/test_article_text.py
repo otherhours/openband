@@ -32,7 +32,10 @@ class EditionTextTests(unittest.TestCase):
 
             meta = {"article_count": 2, "story_count": 1, "sources_ok": 2, "source_count": 2,
                     "blindspots": {"left": 0, "right": 0}}
-            with (patch.object(pipeline.feeds, "fetch_all", return_value=([lead, fallback], [])),
+            issues = [{"name": "Test letter", "status": "feed",
+                       "issues": [{"title": "Test issue", "url": "https://example.org/issue"}]}]
+            with (patch.object(pipeline.newsletters, "gather", return_value=issues) as gather,
+                  patch.object(pipeline.feeds, "fetch_all", return_value=([lead, fallback], [])),
                   patch.object(pipeline.analyze, "analyze", return_value=([story], {})),
                   patch.object(pipeline.analyze, "overview", return_value=meta),
                   patch.object(pipeline, "select_reads", return_value=reads),
@@ -43,6 +46,8 @@ class EditionTextTests(unittest.TestCase):
                 worker.enrich.side_effect = enrich
                 pipeline.run(log=lambda _: None)
             bundle = build_static.build(json.loads((root / "stories.json").read_text()))
+            gather.assert_called_once()
+            self.assertEqual(bundle["newsletters"], issues)
             for article in (bundle["stories"][0]["articles"][1], bundle["reads"][0]):
                 self.assertEqual(article["paragraphs"], paragraphs)
                 self.assertEqual(article["text_source"], "Wayback Machine")

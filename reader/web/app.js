@@ -318,20 +318,36 @@ function blindspotCard(story) {
 const ADDED_STORE = "openband.groundish.added.v1";
 const GDELT_ENDPOINT = "https://api.gdeltproject.org/api/v2/doc/doc";
 
+// Overlay only failed operations. A blocked read must never clobber a list
+// that was written by another tab or recoverable after permissions change.
 const Added = {
+  pending: new Map(),
+  stored() {
+    const rows = JSON.parse(localStorage.getItem(ADDED_STORE) || "[]");
+    if (!Array.isArray(rows)) throw new Error("Invalid saved story list");
+    return rows;
+  },
   all() {
-    try { return JSON.parse(localStorage.getItem(ADDED_STORE)) || []; }
-    catch (_) { return []; }
+    let rows = [];
+    try { rows = this.stored(); } catch { /* Use this tab’s changes. */ }
+    const local = [...this.pending.values()].reverse().filter(Boolean);
+    return local.concat(rows.filter(row => !this.pending.has(row.id))).map(upgradeSearchStory);
   },
-  save(list) {
-    try { localStorage.setItem(ADDED_STORE, JSON.stringify(list)); } catch (_) {}
+  update(id, story) {
+    try {
+      const rows = this.stored().filter(row => row.id !== id);
+      if (story) rows.unshift(story);
+      localStorage.setItem(ADDED_STORE, JSON.stringify(rows));
+      this.pending.delete(id);
+      return true;
+    } catch {
+      this.pending.delete(id);
+      this.pending.set(id, story);
+      return false;
+    }
   },
-  add(story) {
-    const list = this.all().filter((s) => s.id !== story.id);
-    list.unshift(story);
-    this.save(list);
-  },
-  remove(id) { this.save(this.all().filter((s) => s.id !== id)); },
+  add(story) { return this.update(story.id, story); },
+  remove(id) { return this.update(id, null); },
 };
 
 function ratedDomains() {
@@ -381,30 +397,31 @@ async function searchNews(query, onStatus = () => {}) {
   for (let attempt = 0; attempt < attempts; attempt++) {
     lastSearchAt = Date.now();
     let res, body;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      res = await fetch(url, { credentials: "omit", redirect: "error" });
+      res = await fetch(url, { credentials: "omit", redirect: "error", signal: controller.signal });
       body = await res.text();
     } catch (err) {
+      if (controller.signal.aborted) throw new Error("The search timed out. Try again.");
       throw new Error("Could not reach GDELT — check your connection. (" + err.message + ")");
+    } finally {
+      clearTimeout(timeout);
     }
-    try {
-      return JSON.parse(body).articles || [];
-    } catch (_) {
-      // A refusal comes back as prose, not JSON.
-      if (isRateLimited(res.status, body) && attempt < attempts - 1) {
+    let payload;
+    try { payload = JSON.parse(body); } catch { /* Some refusals are plain text. */ }
+    if (res.ok && Array.isArray(payload?.articles)) return payload.articles;
+    if (isRateLimited(res.status, body)) {
+      if (attempt < attempts - 1) {
         const wait = 8 * (attempt + 1);
         onStatus(`Rate limited — retrying in ${wait}s (attempt ${attempt + 2} of ${attempts})…`);
         await sleep(wait * 1000);
         continue;
       }
-      if (isRateLimited(res.status, body)) {
-        throw new Error(
-          "GDELT is rate-limiting this network. It allows one search every five " +
-          "seconds per IP address, shared by everyone on your connection. " +
-          "Give it a minute and try again.");
-      }
-      throw new Error(body.trim().slice(0, 180) || `HTTP ${res.status}`);
+      throw new Error("GDELT is rate-limiting this network. Give it a minute and try again.");
     }
+    if (!res.ok) throw new Error(`Search unavailable (HTTP ${res.status}). Try again later.`);
+    throw new Error("The search service returned an unreadable result. Try again.");
   }
   return [];
 }
@@ -418,23 +435,48 @@ function parseSeenDate(stamp) {
   return Number.isFinite(date.getTime()) && date.toISOString() === iso ? date : null;
 }
 
+// Stable, compact local routes without putting a publisher URL in the hash.
+// This is a non-cryptographic key. Check ambiguous lookups before choosing.
+function searchArticleId(url, source) {
+  let hash = 0xcbf29ce484222325n;
+  for (const character of source + "\0" + url) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(character.codePointAt(0))) * 0x100000001b3n);
+  }
+  return "a-" + hash.toString(16).padStart(16, "0");
+}
+
+function upgradeSearchStory(story) {
+  if (!story?.added_by || !Array.isArray(story.articles)) return story;
+  const upgrade = a => {
+    if (!a?.url || a.id !== a.url.toLowerCase().slice(-16)) return;
+    a.id = searchArticleId(a.url, a.source_id);
+  };
+  for (const a of story.articles) upgrade(a);
+  for (const frame of story.framing || []) upgrade(frame.article);
+  return story;
+}
+
 /* Rows -> articles, mirroring to_articles() in gdelt.py. */
 function toArticles(rows, query) {
   const rated = ratedDomains();
   const seen = new Set();
   const out = [];
   for (const row of rows) {
-    const url = row.url || "";
+    let address;
+    try { address = new URL(row.url); } catch { continue; }
+    if (!["http:", "https:"].includes(address.protocol)) continue;
+    address.hash = "";
+    const url = address.href;
     const title = (row.title || "").split(/\s+/).join(" ").trim();
-    if (!url || title.length < 15 || seen.has(url.toLowerCase())) continue;
-    seen.add(url.toLowerCase());
+    if (title.length < 15 || seen.has(url)) continue;
+    seen.add(url);
 
-    const host = (row.domain || "").toLowerCase()
+    const host = (row.domain || address.hostname).toLowerCase()
       .replace(/^(www|rss|feeds?|api|moxie|search|chaski|feedx|m)\./, "");
     const source = rated[host];
     const when = parseSeenDate(row.seendate);
     out.push({
-      id: url.toLowerCase().slice(-16),
+      id: searchArticleId(url, source ? source.id : "gdelt:" + host),
       title, summary: "", url,
       published: when ? when.toISOString() : null,
       published_ts: when ? when.getTime() / 1000 : null,
@@ -846,12 +888,17 @@ async function openDeepRead(id) {
 
 async function openStory(id, compare, articleId) {
   const revision = ++readerRevision;
-  const story = await Data.story(id) || await window.OpenbandSaves.story(id);
+  const story = await Data.story(id) || upgradeSearchStory(await window.OpenbandSaves.story(id));
   if (revision !== readerRevision) return;
   if (!story || !Array.isArray(story.articles)) return showReadingError("This story is no longer in the edition.");
   const encodedId = encodeURIComponent(id);
   const count = story.outlet_count;
   const outlets = count + (count === 1 ? " outlet" : " outlets");
+  if (articleId && story.added_by) {
+    const matches = story.articles.filter(a => a.id === articleId || a.url?.toLowerCase().slice(-16) === articleId);
+    if (matches.length === 1) articleId = matches[0].id;
+    if (matches.length > 1) compare = true;
+  }
   if (compare) {
     const heading = readerHeader("compare", story.title, ["Coverage from " + outlets, ...(story.countries || [])].join(" · "));
     $("#reader-tools").append(window.OpenbandSaves.button(story), readerLink("Read story", "#story/" + encodedId));
@@ -982,7 +1029,7 @@ async function renderStories(onlyBlindspots) {
     return stories;
   }
   if (!onlyBlindspots && payload.stories.length) {
-    const drawLineup = () => window.OpenbandLineup.mount(view, {
+    const mountLineup = () => window.OpenbandLineup.mount(view, {
       stories: remainingStories(),
       generated: payload.meta.generated,
       filtered: Boolean(params.get("q").trim()) || params.get("sort") !== "rank" || params.get("min_outlets") !== "2",
@@ -993,6 +1040,14 @@ async function renderStories(onlyBlindspots) {
       canRemove: story => story.added_by && Added.all().some(s => s.id === story.id),
       onRemove: id => { Added.remove(id); show("stories"); },
     });
+    function drawLineup() {
+      mountLineup();
+      if (Added.pending.size) {
+        const note = el("p", "section-note", "Some search changes are only available in this tab. Reloading will discard them.");
+        note.setAttribute("role", "status");
+        view.prepend(note);
+      }
+    }
     drawLineup();
     return;
   }
@@ -1290,10 +1345,13 @@ function setupAddPanel() {
     }
   });
 
+  const submit = $("#addgo");
   const run = async () => {
+    if (submit.disabled) return;
     const query = input.value.trim();
     if (query.length < 3) { status.textContent = "Type a few more characters"; return; }
-    $("#addgo").disabled = true;
+    submit.disabled = true;
+    input.readOnly = true;
     status.textContent = "Searching world coverage…";
     result.textContent = "";
     try {
@@ -1304,8 +1362,8 @@ function setupAddPanel() {
         return;
       }
       const story = buildStory(articles, query);
-      Added.add(story);
-      status.textContent = "";
+      const persisted = Added.add(story);
+      status.textContent = persisted ? "" : "Added in this tab only. Browser storage is unavailable.";
       result.textContent = "";
       const rated = story.rated_count;
       result.appendChild(el("div", "hit",
@@ -1324,10 +1382,11 @@ function setupAddPanel() {
       result.textContent = "";
       result.appendChild(el("div", "hit", err.message));
     } finally {
-      $("#addgo").disabled = false;
+      submit.disabled = false;
+      input.readOnly = false;
     }
   };
-  $("#addgo").addEventListener("click", run);
+  submit.addEventListener("click", run);
   input.addEventListener("keydown", (event) => { if (event.key === "Enter") run(); });
 }
 
