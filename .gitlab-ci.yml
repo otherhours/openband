@@ -94,10 +94,14 @@ verify-edge:
         POSTGRES_HOST_AUTH_METHOD: trust
   script:
     - deno check --lock=deno.lock --frozen supabase/functions/daymark/index.ts
-    - deno test --lock=deno.lock --frozen --allow-env
+    - deno test --lock=deno.lock --frozen --allow-env --junit-path=edge-tests.xml
     - OPENBAND_TEST_DATABASE_URL='postgres://postgres@postgres/openband_ci?sslmode=disable' deno run --frozen --allow-env --allow-net=postgres:5432 --allow-read=supabase/migrations tests/edition_database.ts
     - OPENBAND_MIGRATION_TEST_DATABASE_URL='postgres://postgres@postgres/postgres?sslmode=disable' deno run --frozen --allow-env --allow-net=postgres:5432 --allow-read=supabase/migrations tests/release_migrations.ts
     - deno audit --lock=deno.lock --level=high
+  artifacts:
+    expire_in: 1 week
+    reports:
+      junit: edge-tests.xml
 
 verify-reader:
   stage: test
