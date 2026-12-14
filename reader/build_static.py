@@ -15,6 +15,7 @@ import export_standalone
 import llm_summary
 import pipeline
 import watch_feed
+import public_edition
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -73,16 +74,21 @@ def store_thumbnail(video):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("max_age", nargs="?", type=int, default=900)
+    parser.add_argument("--public", action="store_true", help="build a link-only preview")
     parser.add_argument("--edition-data", type=Path, metavar="DIRECTORY",
                         help="write the two hosted edition JSON files")
     args = parser.parse_args()
     max_age = args.max_age
-    payload = pipeline.load()
-    if not payload or "newsletters" not in payload or "article_text" not in payload["meta"] or (time.time() - Path(pipeline.OUT).stat().st_mtime) > max_age:
-        payload = pipeline.run(max_age=max_age)
+    if args.edition_data or args.public:
+        bundle = public_edition.gather()
+        watch = public_edition.watch()
+    else:
+        payload = pipeline.load()
+        if not payload or "newsletters" not in payload or "article_text" not in payload["meta"] or (time.time() - Path(pipeline.OUT).stat().st_mtime) > max_age:
+            payload = pipeline.run(max_age=max_age)
 
-    bundle = build(payload)
-    watch = watch_feed.get_watch(None)
+        bundle = build(payload)
+        watch = watch_feed.get_watch(None)
     if args.edition_data:
         directory = args.edition_data
         directory.mkdir(parents=True, exist_ok=True)
@@ -100,8 +106,9 @@ def main():
     out = DOCS / "data/bundle.json"
     out.write_text(json.dumps(bundle, separators=(",", ":")), encoding="utf-8")
     (DOCS / "watch-art").mkdir(exist_ok=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(store_thumbnail, watch["videos"]))
+    if not args.public:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(store_thumbnail, watch["videos"]))
     (DOCS / "watch.json").write_text(json.dumps(watch, separators=(",", ":")), encoding="utf-8")
     edition = export_standalone.export(DOCS, DOCS / export_standalone.EDITION)
 

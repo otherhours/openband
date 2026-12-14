@@ -107,7 +107,9 @@ export async function onRequest({ request, env }) {
 
   const headers = new Headers({ Accept: 'application/json', 'x-daymark-proxy-key': secret });
   if (origin === incoming.origin) headers.set('Origin', origin);
-  const cookies = sessionCookieHeader(request.headers);
+  const shared = request.method === 'GET' && !incoming.search &&
+    (incoming.pathname === '/api/public/edition' || incoming.pathname === '/api/public/watch');
+  const cookies = shared ? '' : sessionCookieHeader(request.headers);
   if (cookies) headers.set('Cookie', cookies);
   if (body) headers.set('Content-Type', 'application/json');
 
@@ -138,7 +140,10 @@ export async function onRequest({ request, env }) {
   outgoing.set('Content-Type', result.headers.get('Content-Type'));
   const retryAfter = result.headers.get('Retry-After');
   if (retryAfter) outgoing.set('Retry-After', retryAfter);
-  for (const cookie of setCookies(result.headers).filter(isSessionCookie)) {
+  if (shared && result.status === 200) {
+    outgoing.set('Cache-Control', 'public, max-age=60, s-maxage=300');
+  }
+  for (const cookie of shared ? [] : setCookies(result.headers).filter(isSessionCookie)) {
     outgoing.append('Set-Cookie', cookie);
   }
   return new Response(result.body, { status: result.status, headers: outgoing });

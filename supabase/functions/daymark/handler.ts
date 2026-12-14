@@ -1,3 +1,4 @@
+import { validatePublic } from "./public-edition.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { lookup } from "./archives.ts";
 import { AuthError, createAuth } from "./auth.ts";
@@ -561,6 +562,14 @@ async function handleRequest(request: Request): Promise<Response> {
     }
     if (!["GET", "POST"].includes(request.method)) {
       return response({ error: "Method not allowed." }, 405);
+    }
+    // No session lookup, cookie refresh or personalized queries on this path.
+    if (request.method === "GET" && !url.search &&
+        (path === "/api/public/edition" || path === "/api/public/watch")) {
+      const part = path === "/api/public/edition" ? "news" : "watch";
+      const data = await store.publicEdition(part);
+      validatePublic(part, data);
+      return response(data);
     }
     const auth = createAuth();
     const cookie = request.headers.get("Cookie") || "";

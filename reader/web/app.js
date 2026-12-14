@@ -1,6 +1,7 @@
 /* Groundish News front end. No framework, no build step. */
 "use strict";
 
+const local = window.OpenbandLocal;
 const BUCKETS = [
   ["left", "Left"], ["lean_left", "Lean Left"], ["center", "Center"],
   ["lean_right", "Lean Right"], ["right", "Right"],
@@ -27,13 +28,21 @@ const el = (tag, cls, text) => {
 };
 
 
-/* Hosted editions use the signed-in Openband API. Local development uses the
-   Python server. Portable editions read an embedded or adjacent JSON bundle. */
+/* Public and owner reads have distinct endpoints. The standalone Python
+   server and portable editions can also use this reader without Astro. */
 const Data = {
   mode: null,
   bundle: null,
 
   async loadEdition() {
+    if (local) {
+      const response = await fetch("/api/public/edition", {credentials: "omit", mode: "same-origin", redirect: "error"});
+      if (!response.ok) throw Error("The public edition is unavailable. Please try again shortly.");
+      const bundle = await response.json();
+      local.validatePublic("news", bundle);
+      this.bundle = bundle;
+      return;
+    }
     const response = this.mode === "hosted"
       ? await fetch("/api/reader/edition", { cache: "no-store", mode: "same-origin", redirect: "error" })
       : await fetch("data/bundle.json", { cache: "no-store" });
@@ -44,7 +53,7 @@ const Data = {
 
   async init() {
     if (document.documentElement.hasAttribute("data-hosted")) {
-      this.mode = "hosted";
+      this.mode = local ? "public" : "hosted";
       await this.loadEdition();
       return this.mode;
     }
@@ -160,7 +169,7 @@ const Data = {
       if (blindspot === "any" && !s.blindspot) return false;
       if ((blindspot === "left" || blindspot === "right") && s.blindspot !== blindspot) return false;
       if (q) {
-        const hay = (s.title + " " + s.summary + " " +
+        const hay = (s.title + " " + (s.summary || "") + " " +
                      s.articles.map((a) => a.source).join(" ")).toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -182,11 +191,11 @@ const Data = {
     return {
       meta: this.bundle.meta,
       total: out.length,
-      stories: out.slice(0, limit).map((s) => ({
+      stories: out.slice(0, limit).map((s) => local ? s : ({
         ...s,
         headlines: s.articles.map(a => ({id: a.id, title: a.title, source: a.source})),
         articles: undefined,
-        framing: s.framing.map((f) => ({
+        framing: (s.framing || []).map((f) => ({
           lean_slug: f.lean_slug, lean_label: f.lean_label, count: f.count,
           id: f.article.id, title: f.article.title, source: f.article.source, url: f.article.url,
         })),
@@ -205,7 +214,7 @@ function getFollowupCatalog() {
     const reads = Data.reads().catch(() => []);
     const watch = window.OpenbandWatch.relatedFeed({
       hosted: Data.mode === "hosted",
-      static: Data.mode === "static" || Data.mode === "snapshot",
+      static: Boolean(local) || Data.mode === "static" || Data.mode === "snapshot",
       edition,
     }).catch(() => null);
     followupCatalog = Promise.all([reads, watch]).then(([reads, watch]) => ({reads, watch}));
@@ -237,6 +246,10 @@ function reads() {
   catch (_) { return { leans: {}, outlets: {}, total: 0 }; }
 }
 function recordRead(article) {
+  if (local) {
+    local.signal(article, {opened: true});
+    return;
+  }
   const data = reads();
   data.leans[article.lean_slug] = (data.leans[article.lean_slug] || 0) + 1;
   data.outlets[article.source] = (data.outlets[article.source] || 0) + 1;
@@ -320,6 +333,7 @@ const GDELT_ENDPOINT = "https://api.gdeltproject.org/api/v2/doc/doc";
 
 const Added = {
   all() {
+    if (local) return [];
     try { return JSON.parse(localStorage.getItem(ADDED_STORE)) || []; }
     catch (_) { return []; }
   },
@@ -687,7 +701,13 @@ function headlineGroup(group, label, storyId) {
   const sources = el("div", "wording-sources");
   for (const article of group.outlets) {
     if (sources.childElementCount) sources.appendChild(document.createTextNode(", "));
-    if (article.id) {
+    if (local) {
+      const link = sourceLink(article.url, article.source);
+      if (link) {
+        link.addEventListener("click", () => recordRead(article));
+        sources.append(link);
+      }
+    } else if (article.id) {
       const link = el("a", null, article.source);
       link.href = "#story/" + encodeURIComponent(storyId) + "/" + encodeURIComponent(article.id);
       sources.appendChild(link);
@@ -801,7 +821,7 @@ function appendReport(story, article, report) {
     prose.appendChild(el("p", "reader-credit", "From " + report.source));
   }
   for (const paragraph of report.paragraphs) prose.appendChild(el("p", null, paragraph));
-  if (report.kind === "headline") {
+  if (!local && report.kind === "headline") {
     prose.appendChild(el("p", "reader-credit", (article?.source || "The publisher") + " supplied only a headline for this edition."));
   }
   const original = publisherLink(article);
@@ -824,7 +844,7 @@ function appendReport(story, article, report) {
     }
     prose.appendChild(context);
   }
-  if (story) {
+  if (!local && story) {
     const summary = optionalSummary(story);
     if (summary) prose.appendChild(summary);
   }
@@ -852,6 +872,19 @@ async function openStory(id, compare, articleId) {
   const encodedId = encodeURIComponent(id);
   const count = story.outlet_count;
   const outlets = count + (count === 1 ? " outlet" : " outlets");
+  if (local) {
+    local.signal(story, compare ? {compared: true} : {opened: true});
+    const heading = readerHeader("story", story.title, ["Coverage from " + outlets, ...story.countries].join(" · "));
+    $("#reader-tools").append(window.OpenbandSaves.button(story));
+    const coverage = el("div", "reader-comparison");
+    const original = publisherLink(window.OpenbandStoryText.selectArticle(story, articleId));
+    if (original) coverage.append(original);
+    coverage.append(local.feedback(story));
+    appendCoverage(coverage, story);
+    $("#reader-content").append(coverage);
+    readerReady(heading);
+    return;
+  }
   if (compare) {
     const heading = readerHeader("compare", story.title, ["Coverage from " + outlets, ...(story.countries || [])].join(" · "));
     $("#reader-tools").append(window.OpenbandSaves.button(story), readerLink("Read story", "#story/" + encodedId));
@@ -1038,6 +1071,11 @@ async function renderStories(onlyBlindspots) {
 }
 
 function newsletterIssue(issue, publication) {
+  if (local) {
+    const entry = el("div", "desk-entry public-issue");
+    entry.append(el("time", "desk-date", readerDate(issue.published)), sourceLink(issue.url, issue.title));
+    return entry;
+  }
   const entry = el("details", "desk-entry");
   entry.setAttribute("name", "newsletter-issue");
   const summary = el("summary");
@@ -1158,7 +1196,7 @@ async function renderSources() {
   head.appendChild(el("span", null, "parent companies behind this batch"));
   view.appendChild(head);
   const table = el("table", "owners");
-  const top = meta.top_owners[0][1];
+  const top = meta.top_owners[0]?.[1] || 1;
   for (const [name, count] of meta.top_owners) {
     const tr = el("tr");
     tr.appendChild(el("td", null, name));
@@ -1269,9 +1307,10 @@ function renderAbout() {
   <h3>How a blindspot is flagged</h3>
   <p>Openband compares the share of responding publishers on each side that carried a story. It flags an event when at least five outlets covered it, coverage on one side reached at most 7%, and coverage on the other reached at least 12% across three outlets and was at least 2.5 times as high. The sections sampled, outages and different headline wording can all affect the result.</p>
   <h3>Summaries and original articles</h3>
-  <p>The default summaries select sentences from publisher excerpts. Optional AI summaries are labeled with their model. Deep reads includes individual articles from the Post, the Journal and Semafor. Openband checks publisher pages and archived copies when building the edition. Available article text opens here.</p>
+  <p id="article-method">The default summaries select sentences from publisher excerpts. Optional AI summaries are labeled with their model. Deep reads includes individual articles from the Post, the Journal and Semafor. Openband checks publisher pages and archived copies when building the edition. Available article text opens here.</p>
   <p><a href="https://github.com/Just-Rice/groundish-news">Groundish News by Just-Rice</a> · MIT License</p>
 </div>`;
+  if (local) $("#article-method").textContent = "Openband compares headlines and links to original reporting. Some publishers require subscriptions. For you ranks stories in your browser using recent activity, freshness and topic variety. It makes room for unfamiliar outlets without inferring your politics.";
 }
 
 function setupAddPanel() {
@@ -1384,9 +1423,13 @@ function updateChrome() {
 
 function show(view) {
   const known = ["stories", "blindspots", "reads", "watch", "newsletter", "saved", "sources", "bias", "about"];
+  if (local) {
+    known.push("for-you", "personalization");
+    if (view === "bias") view = "personalization";
+  }
   if (!known.includes(view)) view = "stories";
   if (state.view !== view) state.page = 0;
-  if (["stories", "blindspots", "reads", "saved"].includes(view)) state.readView = view;
+  if (["stories", "blindspots", "reads", "saved", "for-you"].includes(view)) state.readView = view;
   state.view = state.rendered = view;
   state.epoch++;
   const read = view !== "watch" && view !== "newsletter";
@@ -1403,6 +1446,16 @@ function show(view) {
   if (!$("#main").hidden) window.scrollTo(0, 0);
   const root = $("#view");
   if (view === "stories" || view === "blindspots") renderStories(view === "blindspots");
+  else if (view === "personalization") local.settings(root, Data.bundle);
+  else if (view === "for-you") {
+    local.forYou(root, Data.bundle.stories, (grid, stories) => {
+      window.OpenbandLineup.mount(grid, {
+        personal: true, stories, generated: Data.bundle.meta.generated,
+        getStory: id => Data.story(id), getFollowupCatalog, onOpenArticle: recordRead,
+        canRemove: () => false,
+      });
+    });
+  }
   else if (view === "newsletter") {
     renderNewsletters(root);
   } else if (view === "watch") {
@@ -1410,7 +1463,7 @@ function show(view) {
     root.replaceChildren(container);
     window.OpenbandWatch.mount(container, {
       hosted: Data.mode === "hosted",
-      static: Data.mode === "snapshot" || Data.mode === "static",
+      static: Boolean(local) || Data.mode === "snapshot" || Data.mode === "static",
       edition: Data.bundle?.meta.generated,
     });
   } else if (view === "reads") renderDesk().catch(e => { if (state.view === "reads") root.replaceChildren(el("p", "empty", e.message)); });
@@ -1465,7 +1518,7 @@ function readingRoute(fragment) {
 }
 
 const editionTitle = document.title;
-const destinations = {stories: "lineup", blindspots: "blindspots", reads: "deep reads", saved: "saved", watch: "watch", newsletter: "newsletter"};
+const destinations = {"for-you": "For you", stories: "lineup", blindspots: "blindspots", reads: "deep reads", saved: "saved", watch: "watch", newsletter: "newsletter"};
 const sessionPrefix = Date.now().toString(36);
 let entryNumber = 0;
 let visit;
@@ -1596,7 +1649,13 @@ async function init() {
     const target = $("#story-page").hidden ? $("#main") : ($("#reader-title") || $("#reader-back"));
     target.focus();
   });
-  if (document.documentElement.hasAttribute("data-hosted")) {
+  if (local) {
+    for (const item of document.querySelectorAll("[data-public-only]")) item.hidden = false;
+    $("#storage-note").hidden = local.persistent();
+    $("#refresh").textContent = "Reload edition";
+    $("#addbtn").hidden = true;
+    $('a[href="#bias"]').hidden = true;
+  } else if (document.documentElement.hasAttribute("data-hosted")) {
     for (const item of document.querySelectorAll("[data-account]")) item.hidden = false;
     $("#signout").addEventListener("click", async event => {
       const button = event.currentTarget;
@@ -1650,8 +1709,10 @@ async function init() {
     nextReader = {url: link.href, parent: location.hash || "#stories", section: state.view};
     // The browser creates a real history entry for every story, outlet, and related read.
   });
-  setupKeyPanel();
-  setupAddPanel();
+  if (!local) {
+    setupKeyPanel();
+    setupAddPanel();
+  }
 
   $("#tabs").addEventListener("click", (event) => {
     const tab = event.target.closest("button[data-view]");
@@ -1663,7 +1724,7 @@ async function init() {
   window.addEventListener("hashchange", route);
   window.addEventListener("openband:creators-changed", () => { followupCatalog = null; });
   $("#refresh").addEventListener("click", async () => {
-    if (Data.mode === "static" || Data.mode === "hosted") {
+    if (local || Data.mode === "static" || Data.mode === "hosted") {
       const button = $("#refresh");
       button.disabled = true;
       button.textContent = "Reloading";

@@ -694,7 +694,7 @@ function pageStatus(title, content) {
 async function render(options = {}) {
   if (!session) return;
   if (!pilot && session.authenticated && pageParams().signin === '1') {
-    location.replace('/app' + location.hash);
+    location.replace('/app?owner=1' + location.hash);
     return;
   }
   window.OpenbandReading?.leave();

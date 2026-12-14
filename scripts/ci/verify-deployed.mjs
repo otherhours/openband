@@ -1,3 +1,4 @@
+import { validatePublic } from '../../supabase/functions/daymark/public-edition.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
@@ -57,6 +58,16 @@ async function verifyEdge(origin, environment, signal) {
   const body = await response.json();
   if (production) {
     if (body.enabled !== true || body.authenticated !== false) throw new Error('Unexpected anonymous session');
+    for (const [part, path] of [['news', '/api/public/edition'], ['watch', '/api/public/watch']]) {
+      const shared = await request(origin, path, 'GET', signal);
+      if (shared.status !== 200 || shared.headers.has('set-cookie') || contentType(shared) !== 'application/json') {
+        throw new Error('Invalid anonymous response from ' + path);
+      }
+      validatePublic(part, await shared.json());
+    }
+    const saved = await request(origin, '/api/reader/saved', 'GET', signal);
+    if (saved.status !== 401) throw new Error('Owner bookmarks are not protected');
+    await saved.body?.cancel();
   } else if (response.headers.get('allow') !== 'GET, POST' || body.error !== 'Use GET or POST.') {
     throw new Error('Preview did not return the expected Openband API method response');
   }

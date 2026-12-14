@@ -1,8 +1,19 @@
-// Personal editions are published behind the existing Openband session.
+// Only the legacy owner view checks a session. Public browsing has no account requests.
+const owner = new URLSearchParams(location.search).get('owner') === '1';
 async function openReader() {
   const view = document.getElementById('view');
   view.textContent = 'Opening your edition…';
   try {
+    if (!owner) {
+      const [{ createLocalReader }, { personalize }] = await Promise.all([
+        import('./local-reader.js'), import('./personalization.js'),
+      ]);
+      const local = await createLocalReader();
+      window.OpenbandLocal = Object.assign(local, personalize(local));
+      document.documentElement.setAttribute('data-public', '');
+      await import('/illustrated/app.js');
+      return;
+    }
     const response = await fetch('/api/auth/session', { cache: 'no-store', mode: 'same-origin', redirect: 'error' });
     if (!response.ok) throw new Error('Session unavailable');
     const session = await response.json();
@@ -27,7 +38,7 @@ async function openReader() {
 window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload();
 });
-if (typeof BroadcastChannel !== 'undefined') {
+if (owner && typeof BroadcastChannel !== 'undefined') {
   const changes = new BroadcastChannel('openband.reader-changes');
   window.addEventListener('openband:signed-out', () => changes.postMessage('auth/sign-out'));
   changes.onmessage = event => {

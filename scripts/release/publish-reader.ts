@@ -1,3 +1,4 @@
+import { validatePublic } from "../../supabase/functions/daymark/public-edition.js";
 import postgres from "npm:postgres@3.4.9";
 import { checkMigrationTarget } from "../ci/verify-release-target.mjs";
 
@@ -62,6 +63,8 @@ export function readerPayload(news: Json, watch: Json) {
   ) {
     throw Error("Reader edition contains an invalid list of stale channels.");
   }
+  validatePublic("news", news);
+  validatePublic("watch", { ...watch, videos });
   return {
     generated,
     news,
@@ -81,7 +84,7 @@ export async function publishReader(
       CASE WHEN ${
         edition.watch.stale_channels.length > 0
       } THEN watch->'videos' END AS videos
-      FROM daymark.illustrated_edition WHERE singleton`;
+      FROM daymark.public_edition WHERE singleton`;
     if (prior?.current) return false;
 
     let watch = edition.watch;
@@ -102,12 +105,22 @@ export async function publishReader(
         ),
       };
     }
-    await tx`INSERT INTO daymark.illustrated_edition (generated, news, watch)
+    // Validate again after the stale-channel merge. Only public snapshots
+    // can feed this fallback, never the legacy illustrated edition.
+    validatePublic("news", edition.news);
+    validatePublic("watch", watch);
+    await tx`INSERT INTO daymark.public_edition (generated, news, watch)
       VALUES (${edition.generated}::timestamptz, ${tx.json(edition.news)}, ${
       tx.json(watch)
     })
       ON CONFLICT (singleton) DO UPDATE SET generated = EXCLUDED.generated,
         news = EXCLUDED.news, watch = EXCLUDED.watch`;
+    // Keep the existing owner reader and its bookmark lookup current.
+    await tx`INSERT INTO daymark.illustrated_edition (generated, news, watch)
+      SELECT generated, news, watch FROM daymark.public_edition WHERE singleton
+      ON CONFLICT (singleton) DO UPDATE SET generated = EXCLUDED.generated,
+        news = EXCLUDED.news, watch = EXCLUDED.watch
+      WHERE daymark.illustrated_edition.generated < EXCLUDED.generated`;
     return true;
   });
 }

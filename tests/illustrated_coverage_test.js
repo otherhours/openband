@@ -41,3 +41,12 @@ Deno.test('reports side-specific denominators and abstains for an absent or inva
   assert.equal(blindspotEvidence(story, {}), null);
   assert.equal(blindspotEvidence({...story, added_by:'search'}, {left:20, right:10}), null);
 });
+
+Deno.test('public coverage briefs use measured headline, country and ownership counts', () => {
+  const brief = window.OpenbandCoverage.coverageBrief;
+  const articles = [article('A', 'Space mission launches.'), article('B', 'SPACE MISSION LAUNCHES')];
+  assert.equal(brief({articles}), 'All 2 outlets in this edition used the same headline.');
+  articles.push(article('C', 'A new mission to the moon'));
+  assert.equal(brief({articles, countries: ['US', 'UK']}), 'Coverage spans 2 countries and 2 distinct headlines.');
+  assert.equal(brief({articles, owners: [['News Group', 2]]}), 'News Group owns 2 of the 3 outlets covering this story.');
+});

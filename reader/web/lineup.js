@@ -3,6 +3,13 @@ window.OpenbandLineup = (() => {
   "use strict";
 
   const SET_SIZE = 6;
+  function read(key) {
+    return window.OpenbandLocal ? window.OpenbandLocal.get(key) : localStorage.getItem(key);
+  }
+  function write(key, value) {
+    if (window.OpenbandLocal) window.OpenbandLocal.set(key, value);
+    else localStorage.setItem(key, typeof value === "string" ? value : JSON.stringify(value));
+  }
   const POSITION_KEY = "openband.lineup.position.v1";
   const positionMemory = new Map();
   const completionMemory = new Set();
@@ -62,15 +69,15 @@ window.OpenbandLineup = (() => {
     const edition = editionDay(generated);
     return stories.filter(story => {
       const key = completionKey(edition, story.id);
-      if (completionMemory.has(key)) return false;
-      try { return !edition || localStorage.getItem(key) !== "1"; }
+      if (!window.OpenbandLocal && completionMemory.has(key)) return false;
+      try { return !edition || read(key) !== "1"; }
       catch (_) { return true; }
     });
   }
 
   function readPosition(edition, key) {
     try {
-      const saved = positionMemory.get(key) || JSON.parse(localStorage.getItem(key));
+      const saved = window.OpenbandLocal ? read(key) : positionMemory.get(key) || JSON.parse(read(key));
       return saved?.edition === edition ? saved : null;
     } catch (_) { return null; }
   }
@@ -113,7 +120,7 @@ window.OpenbandLineup = (() => {
     });
   }
 
-  function mount(root, { stories, generated, filtered, getStory, getFollowupCatalog, canRemove, onRemove, onOpenArticle, onAdvance }) {
+  function mount(root, { personal = false, stories, generated, filtered, getStory, getFollowupCatalog, canRemove, onRemove, onOpenArticle, onAdvance }) {
     if (!stories.length) {
       const message = node("p", "empty", filtered ? "You’ve completed all stories matching these filters." : "You’re caught up on this lineup.");
       message.setAttribute("role", "status");
@@ -122,7 +129,7 @@ window.OpenbandLineup = (() => {
       return;
     }
     const edition = editionDay(generated);
-    const key = filtered ? POSITION_KEY + ".filtered" : POSITION_KEY;
+    const key = personal ? POSITION_KEY + ".personal" : filtered ? POSITION_KEY + ".filtered" : POSITION_KEY;
     const saved = readPosition(edition, key);
     const highlights = filtered ? stories : selectHighlights(stories);
     const hasMore = stories.length > highlights.length;
@@ -147,6 +154,7 @@ window.OpenbandLineup = (() => {
     const next = arrow("Complete this set", 1, completeSet);
     transport.append(position, previous, next);
     heading.append(headingTitle, transport);
+    heading.hidden = personal;
 
     const layout = node("div", "lineup-layout");
     const feature = node("article", "lineup-feature");
@@ -184,7 +192,10 @@ window.OpenbandLineup = (() => {
     actions.append(saveSlot, compare, flip, drop);
     const followup = node("div", "lineup-followup");
     followup.hidden = true;
-    body.append(credit, title, preview, actions, followup);
+    const feedback = node("div");
+    const reason = node("p", "pick-reason");
+    reason.hidden = !personal;
+    body.append(reason, credit, title, preview, actions, feedback, followup);
     feature.append(art, body);
 
     const index = node("section", "lineup-index");
@@ -216,6 +227,11 @@ window.OpenbandLineup = (() => {
       const article = articles[variant];
       const route = "#story/" + encodeURIComponent(sequence[current].id);
       storyLink.href = variant && article.id ? route + "/" + encodeURIComponent(article.id) : route;
+      if (window.OpenbandLocal && variant && article.url) {
+        storyLink.href = article.url;
+        storyLink.target = "_blank";
+        storyLink.rel = "noopener noreferrer";
+      } else storyLink.removeAttribute("target");
       storyLink.textContent = article.title;
       publisher.textContent = article.source;
       publisher.dataset.publisher = article.source;
@@ -235,7 +251,9 @@ window.OpenbandLineup = (() => {
       const brief = window.OpenbandEditorial.brief(article);
       label.hidden = !brief;
       feature.classList.toggle("is-brief", Boolean(brief));
-      preview.textContent = brief || excerpt(article);
+      preview.textContent = window.OpenbandLocal
+        ? window.OpenbandCoverage.coverageBrief(sequence[current])
+        : brief || excerpt(article);
       preview.hidden = !preview.textContent;
       flip.hidden = articles.length < 2;
     }
@@ -247,7 +265,7 @@ window.OpenbandLineup = (() => {
       for (const story of batch) {
         const key = completionKey(edition, story.id);
         completionMemory.add(key);
-        try { if (edition) localStorage.setItem(key, "1"); }
+        try { if (edition) write(key, "1"); }
         catch (_) { /* Keep session progress when storage is unavailable. */ }
       }
       const following = sequence[first + SET_SIZE];
@@ -263,7 +281,7 @@ window.OpenbandLineup = (() => {
         headingTitle.textContent = filtered ? "Filtered stories" : browsing ? "Full edition" : picksTitle;
         const first = group * SET_SIZE;
         const last = Math.min(first + SET_SIZE, sequence.length);
-        setLabel.textContent = browsing ? "Stories " + (first + 1) + "–" + last : "In the lineup";
+        setLabel.textContent = personal ? "Your selection" : browsing ? "Stories " + (first + 1) + "–" + last : "In the lineup";
         const remaining = stories.length - (last - first);
         position.textContent = (last - first) + " of " + stories.length + " unread";
         previous.hidden = group === 0;
@@ -296,7 +314,7 @@ window.OpenbandLineup = (() => {
       if (!edition) return;
       const saved = { edition, id: story.id, mode: browsing ? "all" : "picks" };
       positionMemory.set(key, saved);
-      try { localStorage.setItem(key, JSON.stringify(saved)); }
+      try { write(key, saved); }
       catch (_) { /* Storage is optional. */ }
     }
 
@@ -307,6 +325,8 @@ window.OpenbandLineup = (() => {
       const story = sequence[at];
       if (remember) rememberPosition(story);
       drawSet();
+      if (personal) reason.textContent = story.reason;
+      if (window.OpenbandLocal) feedback.replaceChildren(window.OpenbandLocal.feedback(story));
       cover.dataset.art = art.dataset.art = topicOf(story);
       compare.href = "#compare/" + encodeURIComponent(story.id);
       saveSlot.replaceChildren(window.OpenbandSaves.button(story, () => getStory(story.id)));

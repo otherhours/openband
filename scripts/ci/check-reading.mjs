@@ -1,3 +1,4 @@
+import { checkPublic } from './check-public.mjs';
 import assert from 'node:assert/strict';
 import { checkIllustrated } from './check-illustrated.mjs';
 import { createRequire } from 'node:module';
@@ -196,8 +197,7 @@ try {
     assert.equal(await page.locator('#sign-in').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.screenshot({ path: 'reading-checks/intro-' + width + '.png', fullPage: true });
-    await page.locator('.intro-actions a[href="/app"]').click();
-    await page.locator('#sign-in-email').waitFor();
+    await checkPublic(page, origin, width);
     await page.goto(origin);
     await page.locator('.intro-actions').getByRole('link', { name: /Read a sample edition/ }).click();
     await page.locator('#tuned-title').waitFor();

@@ -44,7 +44,10 @@
     link.append(arrow);
     const openReader = node('a', 'desk-open', 'Open in reader');
     openReader.href = '#read/' + encodeURIComponent(article.id);
-    preview.append(openReader, window.OpenbandSaves.button(article), link);
+    if (window.OpenbandLocal) {
+      link.addEventListener('click', () => window.OpenbandLocal.signal(article, { opened: true }));
+    } else preview.append(openReader);
+    preview.append(window.OpenbandSaves.button(article), link);
     details.append(summary, preview);
     details.open = open;
     details.addEventListener('toggle', () => {

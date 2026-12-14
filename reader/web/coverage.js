@@ -65,5 +65,27 @@ window.OpenbandCoverage = (() => {
     return parts.join(" · ") + " of responding outlets";
   }
 
-  return {compare, blindspotEvidence};
+  // Summarize what this edition measured, without extracting article prose.
+  function coverageBrief(story) {
+    const articles = story.articles || story.headlines || [];
+    const count = articles.length;
+    if (count < 2) return "";
+    const headlines = new Map();
+    for (const article of articles) {
+      const title = wording(article.title);
+      headlines.set(title, (headlines.get(title) || 0) + 1);
+    }
+    const same = Math.max(...headlines.values());
+    const [owner, owned] = story.owners?.[0] || [];
+    const countries = story.countries?.length;
+    if (same === count) return "All " + count + " outlets in this edition used the same headline.";
+    if (same >= 3) return same + " of the " + count + " outlets used the same headline.";
+    if (owned > 1 && owner && owned / count >= 0.3) {
+      return owner + " owns " + owned + " of the " + count + " outlets covering this story.";
+    }
+    if (countries > 1) return "Coverage spans " + countries + " countries and " + headlines.size + " distinct headlines.";
+    return headlines.size + " distinct headlines across " + count + " outlets.";
+  }
+
+  return {compare, blindspotEvidence, coverageBrief};
 })();

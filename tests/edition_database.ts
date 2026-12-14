@@ -46,15 +46,26 @@ try {
   Deno.env.set("DAYMARK_DATABASE_URL", url);
   await withDatabase(async () => {
     await assert.rejects(() => store.illustratedEdition("news"), { status: 503 });
+    await assert.rejects(() => store.publicEdition("news"), { status: 503 });
+    await admin`insert into daymark.illustrated_edition (generated, news, watch)
+      values ('2025-01-01', '{"private":true}', '{"videos":[{"private":true}]}')`;
+    await assert.rejects(() => store.publicEdition("news"), { status: 503 });
     const channel = "UC9h8BDcXwkhZtnqoQJ7PggA";
     const edition = (day: number, id: string, stale = false) => {
       const generated = `2026-12-0${day}T12:00:00Z`;
+      const bar = {left: 0, lean_left: 0, center: 2, lean_right: 0, right: 0, unrated: 0};
+      const article = { id: "read-" + day, title: "Read", source: "Semafor", source_id: "semafor", url: "https://example.org/news" };
       return readerPayload({
-        meta: { generated, pools: { left: day, center: 1, right: 2 } },
-        stories: [{ id: "s00000000000" + day, title: "Lead", title_source: "BBC News" }],
-        reads: [{ id: "read-" + day, title: "Read", source: "Semafor" }], sources: [{ id: "desk" }],
+        format: "openband-public-v1",
+        meta: { generated, pools: { left: day, center: 1, right: 2 }, bar, top_owners: [], article_count: 2, story_count: 1 },
+        stories: [{ id: "s00000000000" + day, title: "Lead", title_source: "BBC News",
+          articles: [article, {...article, id: "bbc", source: "BBC News", source_id: "bbc"}],
+          rank: 2, skew: 0, bar, outlet_count: 2, article_count: 2, countries: ["US"],
+          camp_counts: {center: 2}, owners: [], blindspot: null }],
+        reads: [article], newsletters: [], sources: [{ id: "desk", name: "Desk", lean_slug: "center",
+          owner: "Desk", country: "US", factuality: "high", article_count: 1, feeds: 1, feeds_ok: 1 }],
       }, {
-        channels: [{ id: channel }], stale_channels: stale ? [channel] : [],
+        channels: [{ id: channel, name: "Uploads" }], stale_channels: stale ? [channel] : [],
         videos: [{ id, channel_id: channel, title: "Upload", published: generated }],
       });
     };
@@ -62,7 +73,10 @@ try {
     const current = edition(3, "current-id3");
     const outage = edition(4, "seed-video4", true);
     assert.throws(() => readerPayload({ ...first.news, reads: [] }, first.watch), /valid reads/);
+    assert.throws(() => readerPayload({ ...first.news, paragraphs: ["private"] }, first.watch), /Invalid public/);
     assert.equal(await publishReader(admin, first), true);
+    assert.deepEqual(await store.publicEdition("news"), first.news);
+    assert.deepEqual(await store.publicEdition("watch"), first.watch);
     assert.deepEqual(await store.illustratedEdition("watch"), first.watch);
     const storyId = "s000000000001";
     const articleId = "read-1";
@@ -75,6 +89,9 @@ try {
     assert.equal(await publishReader(admin, current), false);
     assert.equal(await publishReader(admin, outage), true);
     assert.deepEqual(await store.illustratedEdition("news"), outage.news);
+    assert.deepEqual(await store.publicEdition("news"), outage.news);
+    const [privileges] = await admin`SELECT has_table_privilege('daymark_app', 'daymark.public_edition', 'UPDATE') AS writable`;
+    assert.equal(privileges.writable, false);
     assert.deepEqual(await store.saveIllustrated(storyId, true), { saved: true });
     const bookmarks = await store.illustratedBookmarks();
     assert.deepEqual(bookmarks.map(b => [b.id, b.kind, b.source]), [

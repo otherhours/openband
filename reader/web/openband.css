@@ -189,3 +189,37 @@ body[data-view="watch"] .edition-line {margin-top:32px}
   .lineup-position {max-width:65px;text-wrap:balance}
   .lineup-heading h1 {font-size:39px}
 }
+
+/* Reader choices use the same type, ink and paper as the daily lineup. */
+.personal-head {display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:24px}
+.personal-head a,.preferences a,.public-issue a {color:var(--accent);text-underline-offset:3px;font-weight:600}
+.personal-head a,.preferences a {font-size:14px}
+.preferences {max-width:780px}
+.preferences .page-title {font-size:clamp(32px,7.7vw,74px)}
+.preferences h2,.interest-intro h2 {font:710 clamp(20px,2vw,25px)/1.18 var(--sans);margin:26px 0 8px;letter-spacing:-.04em}
+.preferences summary {font:670 18px/1.4 var(--sans);padding:14px 0;cursor:pointer}
+.preferences details {margin:18px 0 10px;border-block:1px solid var(--border)}
+.preferences li {margin-bottom:10px;overflow-wrap:anywhere}
+.preferences p,.interest-intro p,#storage-note {max-width:65ch;color:var(--muted);font-size:15px;line-height:1.55;margin:10px 0 16px}
+.personal-toggle {display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
+.personal-toggle input {width:18px;height:18px;accent-color:var(--accent);flex-shrink:0}
+.interest-intro {background:var(--surface-2);padding:clamp(16px,2vw,30px);margin-bottom:28px}
+.interest-intro h2 {margin:0}
+.interest-choices,.story-feedback {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 18px}
+.choice {font:600 14px/1.25 var(--sans);min-height:44px;padding:9px 14px;border:1px solid #a5ada6;border-radius:var(--radius);background:var(--paper);color:var(--ink);cursor:pointer}
+.choice:hover {border-color:var(--ink)}
+.choice[aria-pressed="true"] {background:var(--mint);border-color:var(--accent);color:var(--accent)}
+.choice[aria-pressed="true"]::before {content:"✓ "}
+.interest-intro>.choice:first-of-type {background:var(--ink);color:white;border-color:var(--ink)}
+.interest-intro>.choice:last-of-type {background:none;border:0;margin-left:6px;text-decoration:underline;text-underline-offset:3px}
+.story-feedback:empty {display:none}
+.story-feedback {margin:12px 0 0;gap:6px 12px;font:500 12px/1.4 var(--sans)}
+.story-feedback .choice {background:transparent;border:0;padding:0 3px;font-size:13px;text-decoration:underline;text-underline-offset:4px}
+.pick-reason {font:630 14px/1.4 var(--sans);color:var(--accent);margin:0 0 12px}
+.public-issue {display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:15px 0}
+@media(max-width:540px) {
+  [data-public] .subnav {gap:clamp(8px,3vw,14px)}
+  [data-public] .subnav a {font-size:clamp(12px,3.25vw,14px)}
+  [data-public] .filter-trigger {font-size:0;gap:0;padding:0;min-width:32px}
+  .personal-head {margin-bottom:16px}
+}

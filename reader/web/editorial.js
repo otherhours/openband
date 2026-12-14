@@ -118,7 +118,12 @@ window.OpenbandEditorial = (() => {
     headline.textContent = item.title;
     link.append(label, headline);
     if (kind === "read") {
-      link.href = "#read/" + encodeURIComponent(item.id);
+      if (window.OpenbandLocal) {
+        link.href = item.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.addEventListener("click", () => window.OpenbandLocal.signal(item, {opened: true}));
+      } else link.href = "#read/" + encodeURIComponent(item.id);
     } else {
       link.href = "https://www.youtube.com/watch?v=" + item.id;
       link.target = "_blank";

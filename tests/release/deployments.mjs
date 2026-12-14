@@ -1,3 +1,4 @@
+import { edition, watch } from '../public_fixture.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -23,6 +24,14 @@ const session = { enabled: true, authenticated: false };
 let stale = true;
 let readerPolicy = "default-src 'self'; frame-src 'self' https://www.youtube-nocookie.com";
 const server = createServer((req, res) => {
+  if (req.url === '/api/public/edition' || req.url === '/api/public/watch') {
+    res.setHeader('Content-Type', 'application/json');
+    return res.end(JSON.stringify(req.url.endsWith('watch') ? watch : edition));
+  }
+  if (req.url === '/api/reader/saved') {
+    res.writeHead(401);
+    return res.end();
+  }
   if (req.url === '/api/auth/session') {
     res.setHeader('Content-Type', 'application/json');
     if (req.method === 'GET') return res.end(JSON.stringify(session));
