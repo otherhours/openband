@@ -62,3 +62,10 @@ Deno.test('flipped coverage keeps the selected outlet first and compares distinc
   assert.equal(compare(story, articles[1]).lead.article, articles[1]);
   assert.equal(compare(story).lead.article, articles[0]);
 });
+
+Deno.test('word highlights preserve the headline and distinguish changes to quantities and negation', () => {
+  const title = 'Council will NOT raise fares by $3.';
+  const parts = window.OpenbandCoverage.distinctWords(title, 'Council will raise fares by $2');
+  assert.equal(parts.map(part => part.text).join(''), title);
+  assert.deepEqual(Array.from(parts.filter(part => part.distinct), part => part.text), ['NOT', '3']);
+});

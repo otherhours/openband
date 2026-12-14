@@ -5,11 +5,16 @@ import { edition, watch } from '../../tests/public_fixture.js';
 export async function checkPublic(page, origin, width) {
   const requests = [];
   let current = edition;
+  let failNews = false, failWatch = false, holdNews;
   const api = async route => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     requests.push([req.method(), req.url()]);
-    if (path === '/api/public/edition') return route.fulfill({json: current});
+    if (path === '/api/public/edition') {
+      if (holdNews) await holdNews;
+      return route.fulfill(failNews ? {status: 503} : {json: current});
+    }
+    if (path === '/api/public/watch' && failWatch) return route.fulfill({status: 503});
     if (path === '/api/public/watch') return route.fulfill({json: watch});
     return route.fulfill({status: 401, json: {error: 'Private'}});
   };
@@ -27,6 +32,17 @@ export async function checkPublic(page, origin, width) {
   try {
     await page.locator('.intro-actions a[href="/app?sample=1"]').click();
     await lineup.locator('.lineup-title').waitFor();
+    await lineup.locator('.rating-segments button').first().click();
+    await lineup.locator('.rating-outlets').getByText(/Riverside Journal/).waitFor();
+    await lineup.locator('.rating-legend button').first().click();
+    await lineup.getByText('How ratings work').click();
+    await lineup.getByText('Read the method').waitFor();
+    await lineup.locator('.lineup-compare').click();
+    await button('Highlight different words').click();
+    await page.locator('.headline-comparison mark').first().waitFor();
+    await page.locator('.coverage-facts').getByText('United States').waitFor();
+    await checkWidth();
+    await button('Back to lineup').click();
     await button('Save story').click();
     await button('Remove saved story').waitFor();
     await picks.click();
@@ -59,6 +75,13 @@ export async function checkPublic(page, origin, width) {
     assert.deepEqual(await titles(), common);
     await button('Mark 6 stories read').click();
     await button('Filter').click();
+    await page.locator('#q').fill('noresultsxyz');
+    await page.getByText('No stories match these filters.').waitFor();
+    await button('Filter').click();
+    await page.locator('.filter-chip').getByText(/noresultsxyz/).waitFor();
+    await button('Clear all').click();
+    await lineup.waitFor();
+    await button('Filter').click();
     await page.locator('#q').fill(common[0]);
     await lineup.locator('.lineup-title a').filter({hasText: common[0]}).waitFor();
     await button('Flip headline').click();
@@ -71,7 +94,8 @@ export async function checkPublic(page, origin, width) {
     await page.getByText('Follow publishers', {exact:true}).click();
     await page.getByRole('searchbox', {name:'Search publishers'}).fill('river');
     await button('Riverside Journal').click();
-    await page.getByRole('heading', {name:'Following', exact:true}).waitFor();
+    await page.locator('.publisher-confirmation').filter({hasText: 'Following Riverside Journal'}).waitFor();
+    assert.ok(await button('Riverside Journal').evaluate(el => el === document.activeElement && el.getBoundingClientRect().top >= 0));
     await button('Riverside Journal').click();
     page.once('dialog', dialog => dialog.accept());
     await Promise.all([page.waitForEvent('load'), button('Clear local data').click()]);
@@ -105,6 +129,45 @@ export async function checkPublic(page, origin, width) {
     assert.deepEqual(await titles(), common);
     await menu('Saved articles');
     await page.getByRole('link', {name: storyTitle, exact: true}).waitFor();
+    // A pending or unavailable news edition must not block independent sections.
+    let release;
+    holdNews = new Promise(resolve => { release = resolve; });
+    failNews = true;
+    failWatch = true;
+    try {
+      await page.goto(origin + '/app', {waitUntil:'domcontentloaded'});
+      await button('Watch').click();
+      await button('Retry videos').waitFor();
+      failWatch = false;
+      await button('Retry videos').click();
+      await page.locator('.ob-video-lead').waitFor();
+      await menu('Personalization');
+      await page.locator('.preferences').waitFor();
+    } finally {
+      release();
+      holdNews = undefined;
+    }
+    await menu('Saved articles');
+    await page.getByRole('link', {name:storyTitle, exact:true}).click();
+    await reader.getByRole('heading', {name:storyTitle, exact:true}).waitFor();
+    await button('Back to saved').click();
+    await page.locator('.subnav [data-view=stories]').click();
+    await button('Retry').waitFor();
+    failNews = false;
+    const extra = edition.stories.slice(0, 6).map((story, i) => ({
+      ...story, id: 'more' + i, rank: -i, title: 'Later story ' + i, blindspot: i === 0 ? 'right' : null,
+    }));
+    current = {...edition, stories: [...edition.stories, ...extra]};
+    await button('Retry').click();
+    await page.locator('.blindspot-preview').waitFor();
+    await checkWidth();
+    await button('Next stories').click();
+    const secondSet = await titles();
+    await button('Mark 6 stories read').click();
+    assert.deepEqual(await titles(), extra.map(story => story.title));
+    await button('Undo').click();
+    assert.deepEqual(await titles(), secondSet);
+    await menu('Saved articles');
     current = {...edition, stories: edition.stories.filter(s => s.title !== storyTitle)};
     await page.reload();
     await page.getByRole('link', {name: storyTitle, exact: true}).click();

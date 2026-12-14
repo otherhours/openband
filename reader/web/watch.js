@@ -361,6 +361,16 @@
       } catch (_) {
         if ((staticFeed || hosted) && root.firstElementChild === section) {
           ready = true;
+          if (window.OpenbandLocal) {
+            const retry = element("button", "choice", "Retry videos");
+            retry.onclick = () => {
+              ready = false;
+              network.replaceChildren();
+              load();
+            };
+            list.replaceChildren(element("p", "ob-watch-empty", "Videos are unavailable right now."), retry);
+            return;
+          }
           network.textContent = "The saved video edition is unavailable.";
           renderFeed();
           if (!preferences?.length) return;

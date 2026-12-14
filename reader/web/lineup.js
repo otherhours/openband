@@ -120,7 +120,7 @@ window.OpenbandLineup = (() => {
     });
   }
 
-  function mount(root, { personal = false, stories, generated, filtered, getStory, getFollowupCatalog, canRemove, onRemove, onOpenArticle, onAdvance, distribution }) {
+  function mount(root, { personal = false, stories, generated, filtered, getStory, getFollowupCatalog, canRemove, onRemove, onOpenArticle, onAdvance, distribution, blindspotPreview }) {
     if (!stories.length) {
       const message = node("p", "empty", filtered ? "You’ve completed all stories matching these filters." : "You’re caught up on this lineup.");
       message.setAttribute("role", "status");
@@ -206,7 +206,10 @@ window.OpenbandLineup = (() => {
     const feedback = node("div");
     const reason = node("p", "pick-reason");
     reason.hidden = !personal;
-    body.append(reason, credit, title, alternate, preview, ratings, actions, feedback, followup);
+    body.append(reason, credit, title, alternate);
+    if (local) body.append(actions, preview, ratings);
+    else body.append(preview, actions);
+    body.append(feedback, followup);
     feature.append(art, body);
 
     const index = node("section", "lineup-index");
@@ -244,10 +247,14 @@ window.OpenbandLineup = (() => {
     browse.hidden = !hasMore || filtered;
     index.append(indexHead, rows, browse);
     const complete = button("lineup-complete", "", completeSet);
+    let blindspot;
     if (local && !personal && !filtered) {
       const blindspots = node("a", "lineup-blindspots", "Explore coverage gaps in Blindspots →");
       blindspots.href = "#blindspots";
-      index.append(complete, blindspots);
+      index.append(complete);
+      blindspot = blindspotPreview?.(highlights, stories);
+      if (blindspot) index.append(blindspot);
+      index.append(blindspots);
     }
     layout.append(feature, index);
     lineup.append(heading, layout);
@@ -298,6 +305,9 @@ window.OpenbandLineup = (() => {
       if (local) {
         const keys = batch.map(story => completionKey(edition, story.id));
         local.change(keys.map(key => [key, "1"]));
+        // The completed page disappears. Anchor the next render to a surviving story.
+        const nextStory = sequence[first + SET_SIZE] || sequence[first - SET_SIZE];
+        if (first > 0 && nextStory) rememberPosition(nextStory);
         onAdvance({keys, restore: () => {
           local.change(keys.map(key => [key, undefined]));
           rememberPosition(sequence[current]);
@@ -321,6 +331,7 @@ window.OpenbandLineup = (() => {
       if (group !== renderedSet) {
         renderedSet = group;
         if (local) browsing = filtered || group > 0;
+        if (blindspot) blindspot.hidden = browsing;
         headingTitle.textContent = filtered ? "Filtered stories" : browsing ? "Full edition" : picksTitle;
         const first = group * SET_SIZE;
         const last = Math.min(first + SET_SIZE, sequence.length);
@@ -374,7 +385,7 @@ window.OpenbandLineup = (() => {
       const story = sequence[at];
       drawSet();
       if (remember) rememberPosition(story);
-      if (distribution) ratings.replaceChildren(...distribution(story));
+      if (distribution) ratings.replaceChildren(distribution(story));
       if (personal) reason.textContent = story.reason;
       if (window.OpenbandLocal) feedback.replaceChildren(window.OpenbandLocal.feedback(story));
       cover.dataset.art = art.dataset.art = topicOf(story);

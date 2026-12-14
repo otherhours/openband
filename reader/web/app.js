@@ -53,7 +53,7 @@ const Data = {
 
   async init() {
     if (document.documentElement.hasAttribute("data-hosted")) {
-      this.mode = local ? "public" : "hosted";
+      this.mode = "hosted";
       await this.loadEdition();
       return this.mode;
     }
@@ -84,7 +84,7 @@ const Data = {
   },
 
   async reads() {
-    if (this.mode !== "server") return this.bundle.reads || [];
+    if (this.mode !== "server") return this.bundle?.reads || [];
     const res = await fetch("api/reads");
     if (!res.ok) throw new Error("The reading desk is still gathering articles. Try again shortly.");
     return (await res.json()).reads;
@@ -110,7 +110,7 @@ const Data = {
     const mine = Added.all().find((s) => s.id === id);
     if (mine) return mine;
     if (this.mode !== "server") {
-      const story = this.bundle.stories.find(item => item.id === id);
+      const story = this.bundle?.stories.find(item => item.id === id);
       return story ? {...story, camp_pools: this.bundle.meta?.pools} : null;
     }
     if (!isEditionStoryId(id)) return null;
@@ -730,6 +730,21 @@ function headlineComparison(story, selected, title) {
   section.appendChild(headlineGroup(lead, lead.outlets.length > 1 ? "Shared wording" : "Lead headline", story.id));
   if (title) section.querySelector("blockquote").replaceWith(title);
   if (alternate) section.appendChild(headlineGroup(alternate, "Another headline", story.id));
+  if (local && alternate) {
+    const toggle = el("button", "word-toggle", "Highlight different words");
+    toggle.setAttribute("aria-pressed", "false");
+    toggle.onclick = () => {
+      const on = toggle.getAttribute("aria-pressed") !== "true";
+      toggle.setAttribute("aria-pressed", String(on));
+      toggle.textContent = on ? "Hide highlights" : "Highlight different words";
+      const second = section.querySelector("blockquote");
+      for (const [target, other] of [[title, second], [second, title]]) {
+        const parts = window.OpenbandCoverage.distinctWords(target.textContent, other.textContent);
+        target.replaceChildren(...parts.map(part => on && part.distinct ? el("mark", null, part.text) : part.text));
+      }
+    };
+    heading.after(toggle);
+  }
   if (remaining.length) {
     const more = el("details", "comparison-detail more-wordings");
     more.appendChild(el("summary", null, "More headline wordings (" + remaining.length + ")"));
@@ -881,8 +896,7 @@ async function openStory(id, compare, articleId) {
     $("#reader-tools").append(window.OpenbandSaves.button(story));
     const coverage = el("div", "reader-comparison");
     appendCoverage(coverage, story, selected, heading);
-    const brief = window.OpenbandCoverage.coverageBrief(story);
-    if (brief) coverage.append(el("p", "story-meta", brief));
+
     coverage.append(local.feedback(story));
     $("#reader-content").append(coverage);
     readerReady(heading);
@@ -912,10 +926,14 @@ async function openStory(id, compare, articleId) {
 
 function appendCoverage(body, story, selected, heading) {
   body.appendChild(headlineComparison(story, selected, heading));
-  body.appendChild(el("h2", null, "Outlets by publisher rating"));
-  body.appendChild(biasBar(story.bar, story.outlet_count));
-  body.appendChild(biasLegend(story.bar, story.outlet_count));
-  if (story.blindspot) body.appendChild(coverageEvidence(story, story.camp_pools));
+  if (local) {
+    body.append(coverageFacts(story), distribution(story));
+  } else {
+    body.appendChild(el("h2", null, "Outlets by publisher rating"));
+    body.appendChild(biasBar(story.bar, story.outlet_count));
+    body.appendChild(biasLegend(story.bar, story.outlet_count));
+    if (story.blindspot) body.appendChild(coverageEvidence(story, story.camp_pools));
+  }
 
   const coverage = el("details", "comparison-detail");
   coverage.appendChild(el("summary", null, "All " + story.outlet_count + " outlets"));
@@ -984,9 +1002,74 @@ function loading(message) {
   return wrap;
 }
 
+function coverageFacts(story) {
+  const facts = el("dl", "coverage-facts");
+  function add(label, text) {
+    const item = el("div");
+    item.append(el("dt", null, label), el("dd", null, text));
+    facts.append(item);
+  }
+  const {lead, alternate, remaining} = window.OpenbandCoverage.compare(story);
+  const groups = [lead, alternate, ...remaining].filter(Boolean);
+  const shared = groups.filter(group => group.outlets.length > 1);
+  const repeated = shared.reduce((count, group) => count + group.outlets.length, 0);
+  add("Headline wording", groups.length + (groups.length === 1 ? " distinct headline. " : " distinct headlines. ") +
+    (repeated ? repeated + " outlets share wording with at least one other outlet." : "Each outlet used different wording."));
+  if (story.countries.length) {
+    const names = new Intl.DisplayNames(["en"], {type: "region"});
+    add("Publisher locations", story.countries.map(code =>
+      /^[A-Z]{2}$/.test(code) ? names.of(code === "UK" ? "GB" : code) : code).join(", "));
+  }
+  const largest = story.owners.slice().sort((a, b) => b[1] - a[1])[0];
+  if (largest) add("Ownership", largest[1] > 1 ?
+    largest[0] + " owns " + largest[1] + " of the " + story.outlet_count + " outlets." :
+    "No listed parent company owns multiple outlets here.");
+  const reach = window.OpenbandCoverage.blindspotEvidence(story, story.camp_pools);
+  if (reach) add(story.blindspot ? "Less coverage on the " + story.blindspot : "Coverage by side", reach);
+  return facts;
+}
+
 function distribution(story) {
-  return [el("span", "rating-label", "Outlets by publisher rating"),
-    biasBar(story.bar, story.outlet_count), biasLegend(story.bar, story.outlet_count)];
+  const panel = el("section", "ratings");
+  const help = el("details", "ratings-help");
+  help.append(el("summary", null, "How ratings work"), el("p", null,
+    "Each outlet counts once. Labels estimate the publisher’s overall political leaning. Individual articles can differ. Select a segment to see the outlets in it."));
+  const method = el("a", null, "Read the method");
+  method.href = "#about";
+  help.append(method);
+  const bar = el("div", "rating-segments");
+  const legend = el("div", "rating-legend");
+  const details = el("p", "rating-outlets");
+  details.setAttribute("role", "status");
+  const controls = [];
+  for (const [slug, label] of BUCKETS) {
+    const count = story.bar[slug];
+    if (!count) continue;
+    const percent = pct(count / story.outlet_count);
+    const labelText = label + " · " + count + (count === 1 ? " outlet" : " outlets") + " · " + percent;
+    const segment = el("button", "seg-" + slug);
+    segment.style.width = (100 * count / story.outlet_count) + "%";
+    segment.title = labelText;
+    // The larger, labeled legend provides the same keyboard action.
+    segment.tabIndex = -1;
+    const key = el("button", null, percent + " " + label);
+    key.prepend(el("i", "seg-" + slug));
+    for (const control of [segment, key]) {
+      controls.push(control);
+      control.setAttribute("aria-label", labelText);
+      control.setAttribute("aria-pressed", "false");
+      control.onclick = () => {
+        const on = control.getAttribute("aria-pressed") !== "true";
+        for (const button of controls) button.setAttribute("aria-pressed", String(on && (button === segment || button === key)));
+        const names = story.articles.filter(article => (article.lean_slug || "unrated") === slug).map(article => article.source);
+        details.textContent = on ? label + " · " + names.join(", ") : "";
+      };
+    }
+    bar.append(segment);
+    legend.append(key);
+  }
+  panel.append(el("strong", "rating-label", "Outlets by publisher rating"), help, bar, legend, details);
+  return panel;
 }
 
 async function renderStories(onlyBlindspots) {
@@ -1027,6 +1110,13 @@ async function renderStories(onlyBlindspots) {
     const drawLineup = completed => {
       window.OpenbandLineup.mount(view, {
         distribution: local && distribution,
+        blindspotPreview(highlights, stories) {
+          const pick = stories.find(item => item.blindspot && !highlights.includes(item));
+          if (!pick) return;
+          const preview = el("section", "blindspot-preview");
+          preview.append(el("h2", null, "Today’s blindspot"), blindspotCard(pick));
+          return preview;
+        },
         stories: remainingStories(),
         generated: payload.meta.generated,
         filtered: Boolean(params.get("q").trim()) || params.get("sort") !== "rank" || params.get("min_outlets") !== "2",
@@ -1445,6 +1535,79 @@ function updateChrome() {
   }
 }
 
+// Only news-backed routes wait for the shared edition. A late response must
+// never interrupt local settings, a saved snapshot or the separate video feed.
+const newsViews = new Set(["stories", "blindspots", "reads", "newsletter", "sources", "for-you"]);
+let loadingNews = false;
+function newsStatus(root) {
+  if (loadingNews) {
+    root.replaceChildren(loading("Opening the edition…"));
+    return;
+  }
+  const message = el("div", "empty", "The news edition is unavailable. ");
+  message.setAttribute("role", "status");
+  const retry = el("button", "choice", "Retry");
+  retry.onclick = loadNews;
+  message.append(retry);
+  root.replaceChildren(message);
+}
+
+async function loadNews() {
+  if (loadingNews) return;
+  loadingNews = true;
+  const refresh = $("#refresh");
+  refresh.disabled = true;
+  refresh.textContent = "Loading edition…";
+  if (!Data.bundle && newsViews.has(state.view)) newsStatus($("#view"));
+  const previous = Data.bundle;
+  try {
+    await Data.loadEdition();
+    state.meta = Data.bundle.meta;
+    followupCatalog = null;
+    updateChrome();
+  } catch {
+    $("#freshness").textContent = previous ? "Couldn’t update. Showing the last loaded edition." : "News unavailable";
+    if (previous) $(".tools").open = true;
+  } finally {
+    loadingNews = false;
+    refresh.disabled = false;
+    refresh.textContent = "Reload edition";
+  }
+  if (!previous && Data.bundle) window.dispatchEvent(new CustomEvent("openband:edition-ready", {detail: Data.bundle}));
+  if (newsViews.has(state.view) && (!previous || previous !== Data.bundle)) {
+    if (!state.rendered && readingRoute(location.hash)) route();
+    else if (readingRoute(location.hash)) state.rendered = null;
+    else show(state.view);
+  }
+}
+
+function activeFilters(view) {
+  const row = $("#active-filters");
+  row.replaceChildren();
+  row.hidden = true;
+  if (view !== "stories") return;
+  const filters = [[$("#q"), "", "Search"], [$("#sort"), "rank", "Sort"], [$("#min_outlets"), "2", "Minimum outlets"]];
+  const active = filters.filter(([input, initial]) => input.value.trim() !== initial);
+  if (!active.length) return;
+  function remove(items) {
+    for (const [input, initial] of items) input.value = initial;
+    show("stories");
+    (row.querySelector("button") || $("#filter-trigger")).focus({preventScroll:true});
+  }
+  for (const item of active) {
+    const [input, , label] = item;
+    const value = input.selectedOptions?.[0]?.textContent || input.value.trim();
+    const chip = el("button", "filter-chip", label + " · " + value + " ×");
+    chip.setAttribute("aria-label", "Remove " + label + " " + value);
+    chip.onclick = () => remove([item]);
+    row.append(chip);
+  }
+  const clear = el("button", "clear-filters", "Clear all");
+  clear.onclick = () => remove(active);
+  row.append(clear);
+  row.hidden = false;
+}
+
 function show(view) {
   const known = ["stories", "blindspots", "reads", "watch", "newsletter", "saved", "sources", "bias", "about"];
   if (local) {
@@ -1467,8 +1630,10 @@ function show(view) {
   $("#filter-trigger").hidden = view !== "stories";
   $("#filters").hidden = view !== "stories" || $("#filter-trigger").getAttribute("aria-expanded") !== "true";
   $("#result-count").textContent = "";
+  if (local) activeFilters(view);
   if (!$("#main").hidden) window.scrollTo(0, 0);
   const root = $("#view");
+  if (local && !Data.bundle && newsViews.has(view)) return newsStatus(root);
   if (view === "stories" || view === "blindspots") renderStories(view === "blindspots");
   else if (view === "personalization") local.settings(root, Data.bundle);
   else if (view === "for-you") {
@@ -1635,6 +1800,14 @@ function route() {
   if (reading) {
     const section = visit.entry.section || (reading.kind === "read" ? "reads" : "stories");
     if (state.rendered !== section) show(section);
+    if (local && !Data.bundle && !local.get("save:" + reading.id)) {
+      readerRevision++;
+      main.hidden = false;
+      page.hidden = true;
+      state.rendered = null;
+      newsStatus($("#view"));
+      return;
+    }
     main.hidden = true;
     page.hidden = false;
     page.setAttribute("aria-busy", "true");
@@ -1701,15 +1874,19 @@ async function init() {
       }
     });
   }
-  try {
-    await Data.init();
-  } catch (err) {
-    const message = el("div", "empty", err.message + " ");
-    const retry = el("button", "btn ghost", "Retry");
-    retry.addEventListener("click", () => location.reload());
-    message.append(retry);
-    $("#view").replaceChildren(message);
-    return;
+  if (local) {
+    Data.mode = "public";
+  } else {
+    try {
+      await Data.init();
+    } catch (err) {
+      const message = el("div", "empty", err.message + " ");
+      const retry = el("button", "btn ghost", "Retry");
+      retry.addEventListener("click", () => location.reload());
+      message.append(retry);
+      $("#view").replaceChildren(message);
+      return;
+    }
   }
   window.OpenbandSaves.init(Data.mode);
   if (Data.mode === "static" || Data.mode === "hosted") {
@@ -1761,7 +1938,8 @@ async function init() {
   window.addEventListener("hashchange", route);
   window.addEventListener("openband:creators-changed", () => { followupCatalog = null; });
   $("#refresh").addEventListener("click", async () => {
-    if (local || Data.mode === "static" || Data.mode === "hosted") {
+    if (local) return loadNews();
+    if (Data.mode === "static" || Data.mode === "hosted") {
       const button = $("#refresh");
       button.disabled = true;
       button.textContent = "Reloading";
@@ -1798,6 +1976,7 @@ async function init() {
   const rerun = () => {
     clearTimeout(timer);
     state.page = 0;
+    if (local) activeFilters(state.view);
     timer = setTimeout(() => { if (state.view === "stories") show("stories"); }, 180);
   };
   $("#q").addEventListener("input", rerun);
@@ -1805,7 +1984,8 @@ async function init() {
   $("#min_outlets").addEventListener("change", rerun);
 
   // Header chrome (freshness, blindspot count) should be right on any entry view.
-  Data.meta().then((meta) => {
+  if (local) loadNews();
+  else Data.meta().then((meta) => {
     state.meta = meta;
     updateChrome();
   }).catch(() => {});

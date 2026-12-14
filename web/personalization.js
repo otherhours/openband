@@ -137,7 +137,7 @@ export function personalize(local) {
     });
     section.append(toggleLabel, link('View For you', '#for-you'));
     const profile = local.profile();
-    const publishers = [...new Set([...profile.publishers, ...edition.sources.map(source => source.name)])].sort();
+    let publishers = [...new Set([...profile.publishers, ...(edition?.sources || []).map(source => source.name)])].sort();
     section.append(node('h2', 'Follow topics'), interestChoices('topics', local.topics),
       node('h2', 'Leave out of For you'), interestChoices('muted', local.topics));
     const sources = node('details');
@@ -146,26 +146,49 @@ export function personalize(local) {
     search.placeholder = 'Search publishers';
     search.setAttribute('aria-label', search.placeholder);
     const results = node('div');
+    const followed = node('details', '', 'followed-list');
+    const summary = node('summary');
+    const names = node('p');
+    followed.append(summary, names);
+    const confirmation = node('span', '', 'publisher-confirmation');
+    confirmation.setAttribute('role', 'status');
+    function updateFollowing() {
+      const selected = local.get('publishers') || [];
+      summary.textContent = 'Following (' + selected.length + ')';
+      names.textContent = selected.join(' · ') || 'No publishers followed yet.';
+    }
     function renderPublishers() {
-      const followed = local.get('publishers') || [];
       const query = search.value.trim().toLowerCase();
       const matches = publishers.filter(name => name.toLowerCase().includes(query));
-      results.replaceChildren();
-      for (const on of [true, false]) {
-        const names = matches.filter(name => followed.includes(name) === on);
-        if (names.length) results.append(node('h3', on ? 'Following' : 'Other publishers'), interestChoices('publishers', names));
-      }
-      if (!matches.length) results.append(node('p', 'No publishers match your search.'));
+      results.replaceChildren(matches.length ? interestChoices('publishers', matches) :
+        node('p', 'No publishers match your search.'));
     }
     search.addEventListener('input', renderPublishers);
+    let dismiss;
     results.addEventListener('click', event => {
-      const key = event.target.dataset.interest;
-      if (!key) return;
-      renderPublishers();
-      Array.from(results.querySelectorAll('button')).find(item => item.dataset.interest === key)?.focus({preventScroll: true});
+      const control = event.target.closest('[data-interest]');
+      if (!control) return;
+      updateFollowing();
+      control.focus({ preventScroll: true });
+      clearTimeout(dismiss);
+      dismiss = setTimeout(() => { confirmation.textContent = ''; }, 2500);
+      const on = control.getAttribute('aria-pressed') === 'true';
+      confirmation.textContent = (on ? 'Following ' : 'Unfollowed ') + control.textContent;
     });
+    updateFollowing();
     renderPublishers();
-    sources.append(node('summary', 'Follow publishers'), search, results);
+    sources.append(node('summary', 'Follow publishers'), followed, search, results, confirmation);
+    if (!edition) {
+      const pending = node('p', 'The full publisher list will return when the edition loads.');
+      sources.append(pending);
+      window.addEventListener('openband:edition-ready', event => {
+        if (!sources.isConnected) return;
+        edition = event.detail;
+        publishers = [...new Set([...publishers, ...edition.sources.map(source => source.name)])].sort();
+        pending.remove();
+        renderPublishers();
+      }, {once: true});
+    }
     section.append(sources, link('Manage creators in Watch', '#watch'));
     const history = node('details');
     history.append(node('summary', 'What Openband has learned · ' + profile.signals.length));

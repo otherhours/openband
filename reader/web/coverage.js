@@ -18,6 +18,14 @@ window.OpenbandCoverage = (() => {
       .filter(word => !commonWords.has(word)));
   }
 
+  // Literal word differences only. Preserve punctuation, casing and attribution.
+  function distinctWords(title, otherTitle) {
+    const other = detailWords(otherTitle);
+    return title.split(/([\p{L}\p{N}]+)/u).map((text, index) => ({
+      text, distinct: index % 2 === 1 && !commonWords.has(text.toLowerCase()) && !other.has(text.toLowerCase()),
+    }));
+  }
+
   function introducesDetails(original, candidate) {
     const words = detailWords(candidate);
     const shared = [...words].filter(word => original.has(word)).length;
@@ -96,5 +104,5 @@ window.OpenbandCoverage = (() => {
     return headlines.size + " distinct headlines across " + count + " outlets.";
   }
 
-  return {compare, blindspotEvidence, coverageBrief};
+  return {compare, distinctWords, blindspotEvidence, coverageBrief};
 })();
