@@ -108,6 +108,8 @@ export async function checkPublic(page, origin, width) {
     await button('Back to lineup').click();
     await menu('Personalization');
     await page.waitForFunction(() => document.activeElement.matches('.preferences h1'));
+    await menu('Personalization');
+    await page.waitForFunction(() => document.activeElement.matches('.preferences h1'));
     await page.getByText('Follow publishers', {exact:true}).click();
     await page.getByRole('searchbox', {name:'Search publishers'}).fill('river');
     await button('Riverside Journal').click();
@@ -236,10 +238,10 @@ export async function checkPublic(page, origin, width) {
     if (width === 390) {
       // Storage restrictions must never prevent a new visitor from reading.
       await page.addInitScript(() => {
-        if (location.hash === '#storage-disabled') Object.defineProperty(window, 'indexedDB', {value: undefined});
+        if (new URLSearchParams(location.search).has('storage-disabled')) Object.defineProperty(window, 'indexedDB', {value: undefined});
       });
       await page.goto('about:blank');
-      await page.goto(origin + '/app#storage-disabled');
+      await page.goto(origin + '/app?storage-disabled=1');
       await page.locator('#storage-note').waitFor();
       await lineup.waitFor();
       await button('Save story').click();

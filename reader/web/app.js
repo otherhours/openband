@@ -893,12 +893,12 @@ async function openStory(id, compare, articleId) {
     const selected = story.articles.find(article => article.id === articleId) ||
       story.articles.find(article => article.title === story.title) || story.articles[0];
     const heading = readerHeader("compare", selected.title, "Coverage from " + outlets);
-    $("#reader-tools").append(window.OpenbandSaves.button(story));
+    document.getElementById("reader-tools").appendChild(window.OpenbandSaves.button(story));
     const coverage = el("div", "reader-comparison");
     appendCoverage(coverage, story, selected, heading);
 
     coverage.append(local.feedback(story));
-    $("#reader-content").append(coverage);
+    document.getElementById("reader-content").appendChild(coverage);
     readerReady(heading);
     return;
   }
@@ -1903,15 +1903,17 @@ async function init() {
   });
   document.addEventListener("click", event => {
     const tools = $(".tools");
-    if (local && event.target.closest(".tool-menu a")) {
-      const hash = event.target.closest("a").hash;
+    const menuLink = event.target.closest(".tool-menu a");
+    if (local && menuLink && !event.defaultPrevented && event.button === 0 &&
+        !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      const destination = menuLink.getAttribute("href").slice(1);
       const focusView = () => requestAnimationFrame(() => {
-        if (location.hash !== hash) return;
+        if (state.rendered !== destination || !$("#story-page").hidden) return;
         const target = $("#view h1") || $("#view");
         target.tabIndex = -1;
         target.focus({preventScroll: true});
       });
-      if (hash === location.hash) focusView();
+      if (state.rendered === destination && $("#story-page").hidden) focusView();
       else window.addEventListener("hashchange", focusView, {once: true});
     }
     if (!tools.contains(event.target) || event.target.closest(".tool-menu a, .tool-menu button")) tools.open = false;
