@@ -1,4 +1,4 @@
-/* Hosted bookmarks belong to the signed-in reader. Portable and local editions
+/* Public bookmarks live in IndexedDB. Owner bookmarks use the authenticated API. Portable editions
    keep one item per key so updates from two tabs don't overwrite one another. */
 window.OpenbandSaves = (() => {
   "use strict";
@@ -55,6 +55,7 @@ window.OpenbandSaves = (() => {
   }
 
   function localRecord(id) {
+    if (mode === "public") return window.OpenbandLocal.get("save:" + id);
     return JSON.parse(localStorage.getItem(prefix() + id));
   }
 
@@ -67,19 +68,21 @@ window.OpenbandSaves = (() => {
         if (!response.ok) throw new Error("Couldn’t load saved items.");
         remote = await response.json();
       }
-      const local = [];
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (!key?.startsWith(prefix())) continue;
-          const id = key.slice(prefix().length);
-          if (!validId(id) || !deviceOnly(id)) continue;
-          try {
-            const record = localRecord(id);
-            if (record?.item?.id === id) local.push(record);
-          } catch { /* Skip an invalid entry while retaining the other bookmarks. */ }
-        }
-      } catch { /* Some portable editions disable local storage. */ }
+      const local = mode === "public" ? window.OpenbandLocal.saved() : [];
+      if (mode !== "public") {
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (!key?.startsWith(prefix())) continue;
+            const id = key.slice(prefix().length);
+            if (!validId(id) || !deviceOnly(id)) continue;
+            try {
+              const record = localRecord(id);
+              if (record?.item?.id === id) local.push(record);
+            } catch { /* Skip an invalid entry while retaining the other bookmarks. */ }
+          }
+        } catch { /* Some portable editions disable local storage. */ }
+      }
       items.clear();
       for (const record of local.sort((a, b) => b.saved - a.saved)) items.set(record.item.id, summary(record.item));
       for (const item of remote) items.set(item.id, item);
@@ -99,7 +102,8 @@ window.OpenbandSaves = (() => {
         });
       } catch { /* A restricted browser can disable cross-tab updates. */ }
     }
-    window.addEventListener("storage", event => {
+    if (mode === "public") window.addEventListener("openband:saves", () => load());
+    else window.addEventListener("storage", event => {
       if (!event.key || event.key.startsWith(prefix())) load().catch(() => {});
     });
     return load().catch(() => {}); // A failed bookmark read must never block the edition.
@@ -145,7 +149,11 @@ window.OpenbandSaves = (() => {
         const nextFocus = fromList && !saving
           ? control.closest("article")?.nextElementSibling?.querySelector("a")?.getAttribute("href")
           : null;
-        if (deviceOnly(id)) {
+        if (mode === "public") {
+          const detail = saving ? (getItem ? await getItem() : item) : localRecord(id)?.item;
+          if (!detail || detail.id !== id) throw Error("Missing saved item.");
+          await window.OpenbandLocal.save(detail, saving);
+        } else if (deviceOnly(id)) {
           if (saving) {
             const detail = getItem ? await getItem() : item;
             if (!detail || detail.id !== id) throw new Error("The item could not be loaded.");
@@ -205,6 +213,13 @@ window.OpenbandSaves = (() => {
       const title = node("h2");
       const link = node("a", item.title);
       link.href = (item.kind === "article" ? "#read/" : "#story/") + encodeURIComponent(item.id);
+      if (mode === "public" && item.kind === "article") {
+        const article = localRecord(item.id).item;
+        link.href = article.url;
+        link.rel = "noopener noreferrer";
+        link.target = "_blank";
+        link.addEventListener("click", () => window.OpenbandLocal.signal(article, {opened: true}));
+      }
       title.append(link);
       row.append(meta, title, button(item));
       list.append(row);

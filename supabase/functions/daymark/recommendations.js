@@ -26,7 +26,7 @@ function add(map, label, weight) {
 /**
  * @template T
  * @param {T[]} candidates
- * @param {Array<{id: number|string, title?: string, topic?: string, domain?: string, publisher?: string, rating?: number, rated?: boolean, saved?: boolean, position?: number, updated_at?: string|Date}>} signals
+ * @param {Array<{id: number|string, title?: string, topic?: string, domain?: string, publisher?: string, rating?: number, rated?: boolean, saved?: boolean, position?: number, compared?: boolean, updated_at?: string|Date}>} signals
  * @param {{topics?: string[], fewerDeals?: boolean, now?: number, limit?: number, edition?: boolean}} options
  * @returns {Array<T & {reason: string}>}
  */
@@ -53,7 +53,7 @@ export function rankPicks(
     const action = signal.rating < 0 ? -3 : Math.min(
       4,
       (signal.rating > 0 ? 3 : 0) + (signal.saved ? 1.5 : 0) +
-        (signal.position >= 0.7 ? 0.65 : 0),
+        (signal.compared ? 1.1 : signal.position >= 0.7 ? 0.65 : 0),
     );
     const weight = action * 0.5 ** (ageDays(signal.updated_at, now) / 30);
     add(sources, domainOf(signal), weight);
@@ -88,7 +88,7 @@ export function rankPicks(
     ];
     const strongest = factors.reduce((best, factor) => factor[0] > best[0] ? factor : best);
     const freshness = 1.1 * 0.5 ** (ageDays(article.published, now) / 2);
-    const score = factors.reduce((total, factor) => total + factor[0], freshness);
+    const score = factors.reduce((total, factor) => total + factor[0], freshness + (article.importance || 0));
     const deal = /\b(?:deals?|on sale|lowest price|\d+% off)\b/i.test(title);
     pool.push({
       article,

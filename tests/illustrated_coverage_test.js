@@ -41,3 +41,31 @@ Deno.test('reports side-specific denominators and abstains for an absent or inva
   assert.equal(blindspotEvidence(story, {}), null);
   assert.equal(blindspotEvidence({...story, added_by:'search'}, {left:20, right:10}), null);
 });
+
+Deno.test('public coverage briefs use measured headline, country and ownership counts', () => {
+  const brief = window.OpenbandCoverage.coverageBrief;
+  const articles = [article('A', 'Space mission launches.'), article('B', 'SPACE MISSION LAUNCHES')];
+  assert.equal(brief({articles}), 'All 2 outlets in this edition used the same headline.');
+  articles.push(article('C', 'A new mission to the moon'));
+  assert.equal(brief({articles, countries: ['US', 'UK']}), 'Coverage spans 2 countries and 2 distinct headlines.');
+  assert.equal(brief({articles, owners: [['News Group', 2]]}), 'News Group owns 2 of the 3 outlets covering this story.');
+});
+
+Deno.test('flipped coverage keeps the selected outlet first and compares distinct wording', () => {
+  const title = 'Council adopts new budget';
+  const articles = [article('A', title), article('B', title), article('C', 'New library gets funding')];
+  const story = {title, articles};
+  const result = compare(story, articles[2]);
+  assert.equal(result.lead.article, articles[2]);
+  assert.equal(result.alternate.outlets.length, 2);
+  assert.equal(result.remaining.length, 0);
+  assert.equal(compare(story, articles[1]).lead.article, articles[1]);
+  assert.equal(compare(story).lead.article, articles[0]);
+});
+
+Deno.test('word highlights preserve the headline and distinguish changes to quantities and negation', () => {
+  const title = 'Council will NOT raise fares by $3.';
+  const parts = window.OpenbandCoverage.distinctWords(title, 'Council will raise fares by $2');
+  assert.equal(parts.map(part => part.text).join(''), title);
+  assert.deepEqual(Array.from(parts.filter(part => part.distinct), part => part.text), ['NOT', '3']);
+});

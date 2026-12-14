@@ -27,6 +27,7 @@
     <details class="tools">
       <summary aria-label="Edition menu"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg><span>Menu</span></summary>
       <div class="tool-menu">
+        <a href="#personalization" data-public-only hidden>Personalization</a>
         <a href="#saved">Saved articles</a>
         <a href="#sources">Sources</a><a href="#bias">Reading history</a><a href="#about">Method</a>
         <button id="addbtn" type="button">Find a story</button>
@@ -69,6 +70,7 @@
   <div class="read-tools" id="read-tools">
     <nav aria-label="Reading sections" class="subnav">
       <a href="#stories" data-view="stories">Lineup</a>
+      <a href="#for-you" data-public-only hidden data-view="for-you">For you</a>
       <a href="#reads" data-view="reads">Deep reads</a>
       <a href="#blindspots" data-view="blindspots">Blindspots</a>
     </nav>
@@ -97,7 +99,9 @@
     <span class="result-count" id="result-count"></span>
   </section>
 
+  <div id="active-filters" hidden></div>
   <div class="edition-line"><time id="edition-date"></time></div>
+  <p id="storage-note" role="status" hidden>Browser storage is unavailable. Changes will last only in this tab.</p>
   <div id="view"></div>
 </main>
 

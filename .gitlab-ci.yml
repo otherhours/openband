@@ -108,17 +108,8 @@ verify-reader:
   script:
     - python3 -m unittest discover -s reader -v
 
-.index-reader:
-  before_script:
-    - bash scripts/ci/setup-release-tools.sh "$CI_PROJECT_DIR/.release-tools/bin" --deno-only
-    - export PATH="$CI_PROJECT_DIR/.release-tools/bin:$PATH"
-    - deno cache --frozen reader/index_text.ts
-  cache:
-    key: reader-text-v1-$CI_COMMIT_REF_SLUG
-    paths: [reader/data/cache/article-text-v1.json, reader/data/cache/newsletters.json]
-
 reader-preview:
-  extends: .index-reader
+  image: python:3.12-slim-bookworm
   stage: build
   dependencies: []
   rules:
@@ -127,15 +118,16 @@ reader-preview:
       when: manual
       allow_failure: true
   script:
-    - python3 reader/build_static.py
+    - python3 reader/build_static.py --public
   artifacts:
     name: openband-reader-edition
+    access: developer
     expose_as: Illustrated reader download
     paths: [reader/docs/Openband-Groundish.html]
     expire_in: 2 weeks
 
 gather-reader-edition:
-  extends: .index-reader
+  image: python:3.12-slim-bookworm
   stage: build
   dependencies: []
   rules:

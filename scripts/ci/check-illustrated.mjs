@@ -135,7 +135,7 @@ export async function checkIllustrated(page, origin, width) {
   await page.route(origin + '/api/**', api);
   await page.route(player, route => route.fulfill({ contentType: 'text/html', body: '<title>Player</title>' }));
   try {
-    await page.goto(origin + '/app');
+    await page.goto(origin + '/app?owner=1');
     await page.locator('#sign-in-email').fill('reader@example.invalid');
     await page.locator('#sign-in-password').fill(crypto.randomUUID());
     await page.locator('#sign-in button[type=submit]').click();
@@ -331,13 +331,13 @@ export async function checkIllustrated(page, origin, width) {
     await savedArticle.waitFor();
     assert.ok(await savedArticle.evaluate(el => el === document.activeElement));
     await page.goto('about:blank');
-    await page.goto(origin + '/app#read/' + followup.id);
+    await page.goto(origin + '/app?owner=1#read/' + followup.id);
     await expectReader(followup.title);
     await backTo('deep reads');
     await reader.waitFor({ state: 'hidden' });
     await page.getByRole('heading', { name: 'Deep reads', exact: true }).waitFor();
     await page.goto('about:blank');
-    await page.goto(origin + '/app#story/no-longer-in-edition');
+    await page.goto(origin + '/app?owner=1#story/no-longer-in-edition');
     await reader.getByRole('heading', { level: 1, name: /no longer|unavailable/i }).waitFor();
     await backTo('lineup');
     await reader.waitFor({ state: 'hidden' });

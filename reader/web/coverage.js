@@ -18,6 +18,14 @@ window.OpenbandCoverage = (() => {
       .filter(word => !commonWords.has(word)));
   }
 
+  // Literal word differences only. Preserve punctuation, casing and attribution.
+  function distinctWords(title, otherTitle) {
+    const other = detailWords(otherTitle);
+    return title.split(/([\p{L}\p{N}]+)/u).map((text, index) => ({
+      text, distinct: index % 2 === 1 && !commonWords.has(text.toLowerCase()) && !other.has(text.toLowerCase()),
+    }));
+  }
+
   function introducesDetails(original, candidate) {
     const words = detailWords(candidate);
     const shared = [...words].filter(word => original.has(word)).length;
@@ -27,7 +35,7 @@ window.OpenbandCoverage = (() => {
     return additions.length >= 2 || additions.some(word => /\d/.test(word) || ["no", "not", "never"].includes(word));
   }
 
-  function compare(story) {
+  function compare(story, selected) {
     const groups = new Map();
     const seenOutlets = new Set();
     for (const article of story.articles || []) {
@@ -43,10 +51,19 @@ window.OpenbandCoverage = (() => {
     const leadKey = wording(story.title);
     const ordered = [...groups.values()].sort((a, b) =>
       b.outlets.length - a.outlets.length || Number(b.key === leadKey) - Number(a.key === leadKey));
+    // Keep the chosen outlet first when arriving from a flipped headline.
+    if (selected) {
+      const index = ordered.findIndex(group => group.outlets.includes(selected));
+      if (index >= 0) {
+        const [chosen] = ordered.splice(index, 1);
+        chosen.article = selected;
+        ordered.unshift(chosen);
+      }
+    }
     const [lead, ...other] = ordered;
     if (!lead) return {lead: null, alternate: null, remaining: []};
     const leadWords = detailWords(lead.article.title);
-    const alternate = other.find(group => introducesDetails(leadWords, group.article.title));
+    const alternate = other.find(group => introducesDetails(leadWords, group.article.title)) || (selected && other[0]);
     return {lead, alternate, remaining: other.filter(group => group !== alternate)};
   }
 
@@ -65,5 +82,27 @@ window.OpenbandCoverage = (() => {
     return parts.join(" · ") + " of responding outlets";
   }
 
-  return {compare, blindspotEvidence};
+  // Summarize what this edition measured, without extracting article prose.
+  function coverageBrief(story) {
+    const articles = story.articles || story.headlines || [];
+    const count = articles.length;
+    if (count < 2) return "";
+    const headlines = new Map();
+    for (const article of articles) {
+      const title = wording(article.title);
+      headlines.set(title, (headlines.get(title) || 0) + 1);
+    }
+    const same = Math.max(...headlines.values());
+    const [owner, owned] = story.owners?.[0] || [];
+    const countries = story.countries?.length;
+    if (same === count) return "All " + count + " outlets in this edition used the same headline.";
+    if (same >= 3) return same + " of the " + count + " outlets used the same headline.";
+    if (owned > 1 && owner && owned / count >= 0.3) {
+      return owner + " owns " + owned + " of the " + count + " outlets covering this story.";
+    }
+    if (countries > 1) return "Coverage spans " + countries + " countries and " + headlines.size + " distinct headlines.";
+    return headlines.size + " distinct headlines across " + count + " outlets.";
+  }
+
+  return {compare, distinctWords, blindspotEvidence, coverageBrief};
 })();

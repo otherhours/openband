@@ -1,0 +1,44 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { pickStories } from '../supabase/functions/daymark/story-picks.js';
+
+const now = Date.parse('2026-12-14T12:00:00Z');
+const story = (id, topic, publisher, title = `${topic} report number ${id}`) => ({ id, title, topic, title_source: publisher, last_published: '2026-12-14T00:00:00Z', articles: [{ id: `article-${id}`, source: publisher, title }] });
+const stories = [story('1', 'science', 'One'), story('2', 'culture', 'Two'), story('3', 'science', 'Three'), story('4', 'world', 'Four'), story('5', 'business', 'Five'), story('6', 'sports', 'Six'), story('7', 'culture', 'Seven'), story('8', 'science', 'Eight')];
+
+test('cold start returns six deterministic whole stories with reasons and diversity', () => {
+  const picks = pickStories(stories, {}, now);
+  assert.equal(picks.length, 6);
+  assert.deepEqual(picks, pickStories([...stories].reverse(), {}, now));
+  assert.ok(picks.every(item => item.articles.length && item.reason));
+  assert.ok(new Set(picks.map(item => item.topic)).size >= 4);
+});
+
+test('follows and recent likes change ranking; muted and consumed stories are excluded', () => {
+  const science = pickStories(stories, { topics: ['science'], signals: [{ id: 'old', title: 'science laboratory discovery', topic: 'science', publisher: 'One', rating: 1, updated_at: '2026-12-14' }] }, now);
+  const culture = pickStories(stories, { topics: ['culture'], publishers: ['Two'] }, now);
+  assert.equal(science[0].topic, 'science');
+  assert.equal(culture[0].topic, 'culture');
+  const filtered = pickStories(stories, { muted: ['science'], signals: [{ id: '2', rating: -1 }, { id: 'article-4', opened: true }] }, now);
+  assert.ok(filtered.every(item => item.topic !== 'science' && item.id !== '2' && item.id !== '4'));
+});
+
+test('deduplicates event headlines and includes unfamiliar coverage when possible', () => {
+  const pool = Array.from({ length: 7 }, (_, i) => story(String(i), `topic${i}`, 'Known', `Distinct headline about topic ${i}`));
+  pool.push(story('8', 'other', 'New', 'Another entirely different development today'));
+  pool.push(story('9', 'other', 'New', 'Another entirely different development today'));
+  const picks = pickStories(pool, { publishers: ['Known'] }, now);
+  assert.ok(picks.some(item => item.title_source === 'New'));
+  assert.equal(picks.filter(item => item.title.includes('Another entirely')).length, 1);
+});
+
+test('recent interests decay and explicit dislikes outweigh saves', () => {
+  const pair = [
+    story('a', 'science', 'New', 'The science of supernovas'),
+    story('b', 'culture', 'Art', 'The art of glass blowing'),
+  ];
+  const signal = {id:'seen', topic:'culture', publisher:'Other', saved:true, updated_at:'2026-12-14'};
+  assert.equal(pickStories(pair, {signals:[signal]}, now)[0].id, 'b');
+  assert.equal(pickStories(pair, {signals:[{...signal, rating:-1}]}, now)[0].id, 'a');
+  assert.equal(pickStories(pair, {signals:[{...signal, updated_at:'2020-01-01'}]}, now)[0].id, 'a');
+});

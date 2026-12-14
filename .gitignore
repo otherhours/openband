@@ -12,3 +12,5 @@ dist/
 /*-upload.zip
 .ci/
 .release-tools/
+
+reading-checks/

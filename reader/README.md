@@ -1,16 +1,14 @@
 # Openband Read & Watch
 
-Openband is a newsreader for browsing the day's headlines, choosing a piece to read in full, or catching up with a favorite video creator.
+For the public app, run `npm ci` and `npm run dev` from the repository root and visit `/app`. See the [public reader guide](../README.md) for recommendations and privacy controls.
 
-- **The lineup** arranges grouped stories into sets of six. Select an entry to bring its cover, headline and publisher excerpt into focus. Flip the headline to hear another outlet, or open the coverage comparison. The reader remembers your selected story for the edition in this browser.
-- **Deep reads** collects up to ten recent pieces each from The Washington Post, The Wall Street Journal and Semafor. Individual stories can appear here even when only one outlet covered them. Open a piece to read its indexed text. The original publisher link is available at the end.
-- **Watch** lists recent YouTube uploads from WarFronts, Digital Foundry, TLDR News Global and PBS Space Time. Follow or hide creators in the browser. The live app also accepts a YouTube handle, channel ID or channel URL to add another creator.
+The release pipeline uses `python3 reader/build_static.py --edition-data .ci/reader`. This path calls [public_edition.py](public_edition.py) directly and never runs article indexing. The manual GitLab preview uses `--public` to build a link-only HTML artifact for developers. Personalization is available in the hosted and Astro development readers.
 
 Openband builds on Just-Rice's Groundish News feed collection, story clustering and coverage analysis. [Upstream repository](https://github.com/Just-Rice/groundish-news)
 
-The **Newsletter** tab collects up to three recent public issues each from Tedium, KrebsOnSecurity, and Web Curios when the edition builds. Expand a title to read the text and links its feed supplied. If a publisher is unavailable, its last cached issues or a labeled archive pick remain available.
+## Personal Python reader
 
-## Run locally
+The following commands run a separate local reader. It can include publisher and archive text. Keep its bundles and caches private.
 
 Edition builds use Python 3.12 and Deno 2.9.8. Run these commands from the `reader/` directory with both on your path.
 
@@ -42,13 +40,13 @@ The same build produces a multi-file site under `docs/`. To preview it locally, 
 python3 -m http.server 8010 --bind 127.0.0.1 --directory docs
 ```
 
-A static host can serve that directory as built. Static readers can filter the videos included in the edition. Adding a creator outside the edition uses the live server. For a deployment that should poll feeds on every build, use `python3 build_static.py 0`. The GitLab merge request pipeline offers a manual `reader-preview` job that builds the standalone edition and publishes it as a downloadable job artifact.
+Static readers can filter the videos included in the edition. Adding a creator outside the edition uses the live server. Use `python3 build_static.py 0` to refresh the local copy.
 
 ## Sources and coverage
 
 The feed registry contains the publisher names, URLs and metadata used for each news refresh. The Wall Street Journal's world and U.S. business feeds come from Dow Jones. Semafor publishes its own RSS feed. The Washington Post's world feed can fall back to Feedly's syndicated copy, retaining canonical Post article links and publication dates. Associated Press and Reuters entries come from publisher-restricted Google News feeds. Watch reads each creator's public YouTube Atom feed and can show saved uploads when a refresh fails. [News registry](sources.py) · [Video feeds](watch_feed.py)
 
-During indexing, Openband looks for the article on the publisher’s site. If the page yields only a teaser or cannot be read, it checks existing Archive.today and Wayback Machine snapshots. The reader stores the paragraphs and their source in the edition. If retrieval fails, the publisher’s feed text or excerpt remains available. Publisher requests and archive lookups have separate time budgets, with story leads and Deep reads first.
+In the personal Python reader only, indexing looks for the article on the publisher’s site. If the page yields only a teaser or cannot be read, it checks existing Archive.today and Wayback Machine snapshots. The reader stores the paragraphs and their source in the edition. If retrieval fails, the publisher’s feed text or excerpt remains available. Publisher requests and archive lookups have separate time budgets, with story leads and Deep reads first.
 
 Clustering compares the words in headlines and gives excerpts less weight. Two articles need shared, sufficiently distinctive terms before their similarity is evaluated. Groups merge when their combined headline vectors remain similar. The lineup requires at least two distinct publishers in a group. Different wording can split reporting about one event, and similar wording can combine separate events. Open a comparison to inspect the underlying headlines. [Clustering](cluster.py)
 
@@ -56,7 +54,7 @@ Each outlet counts once in the coverage breakdown. A blindspot flag compares the
 
 The upstream registry's political lean and factuality values are hand-entered approximations informed by AllSides, Ad Fontes Media and Media Bias/Fact Check. They describe publishers' overall output. Ownership is also recorded at the publisher level. Semafor's entry uses AllSides for lean and Media Bias/Fact Check for factual reporting. [AllSides rating](https://www.allsides.com/news-source/semafor-media-bias) · [Media Bias/Fact Check rating](https://mediabiasfactcheck.com/semafor-bias/)
 
-By default, short summaries select sentences from feed excerpts that overlap across outlets. Upstream also supports optional AI summaries when a supported provider SDK and credentials are configured. The ordinary reader, build and YouTube feeds work without API keys. [Extractive summaries](summarize.py) · [Optional provider configuration](llm_summary.py)
+In personal editions, short summaries select sentences from feed excerpts that overlap across outlets. Upstream also supports optional AI summaries when a supported provider SDK and credentials are configured. The ordinary reader, build and YouTube feeds work without API keys. [Extractive summaries](summarize.py) · [Optional provider configuration](llm_summary.py)
 
 ## Development
 

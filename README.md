@@ -1,12 +1,22 @@
 # Openband
 
-Openband is a daily news and video reader by Otherhours. Sign in at [Openband Read & Watch](https://openband.pages.dev/app) to compare coverage, read individual publisher pieces, and watch recent uploads from your creators.
+Openband is a daily news and video reader by Otherhours. [Read & Watch](https://openband.pages.dev/app) opens a shared edition without signing in. Compare how different publishers cover a story, then follow links to the original reporting. Some publishers require subscriptions.
 
 ### Read & Watch
 
-The [illustrated reader](reader/README.md) groups reporting into six-story sets. Deep reads collects articles from The Washington Post, The Wall Street Journal and Semafor. Watch opens creator uploads in the reader. The existing library and earlier article links remain available. For a local edition from live feeds, run `python3 reader/server.py 4398` from the repository root and open [the lineup](http://127.0.0.1:4398/#stories).
+- **Lineup** starts with the same six stories for everyone. Progress, searches and filters apply only to the current browser. Blindspots compares coverage across responding outlets.
+- **For you** offers up to six stories. Choose topics or skip setup. Follows, saves, likes, comparisons and opens help rank whole stories. The selection explains each pick and makes room for unfamiliar topics and publishers. Publisher political ratings are excluded from preference signals. Short coverage notes count distinct headlines, countries or shared owners without quoting article bodies.
+- **Deep reads** and **Newsletter** link to individual articles and issues. **Watch** filters a shared list of creators on the device.
 
-In a merge request pipeline, run the manual **reader-preview** job to build a standalone edition from the latest feeds. Download its **Openband-Groundish.html** artifact and open it in a browser.
+Open **Menu → Personalization** to manage followed or muted topics, follow publishers, review activity, disable learning, reset recommendations or clear the public reader. A reset keeps saves and creator choices. Export and import move data between browsers using an unencrypted JSON file. Import replaces the current public reader data after confirmation.
+
+The public app keeps bookmarks, choices, progress and recommendation history in its own IndexedDB database. Recent signals decay with a 30-day half-life and expire after 90 days. Browser storage restrictions fall back to temporary, per-tab state. Clearing site data removes the local collection. People using the same browser profile share it. Publisher links and YouTube media contact their respective services.
+
+### Public content boundary
+
+[Public edition generation](reader/public_edition.py) uses feed descriptions for clustering. Only headlines, publisher links, dates, coverage statistics and selected metadata are shared. It skips the private article cache, archive lookups, copied excerpts, newsletter bodies and extractive summaries. The [closed schema](supabase/functions/daymark/public-edition.js) is checked before publishing, again at delivery and in the public browser. A failed refresh leaves the prior public edition in place.
+
+The only public edition routes are exact, query-free `GET /api/public/edition` and `GET /api/public/watch`. Sources travel with the news edition. The proxy drops session cookies on both routes. Owner data, writes and the classic article reader still require authentication. Use `/app?owner=1` for the signed-in illustrated library. Owner bookmarks and settings remain separate.
 
 ### Try the sample paper
 
@@ -16,17 +26,7 @@ For a single offline file, run `npm ci` and `npm run build` and open `dist/Openb
 
 For local development, install Python 3 and the Node dependencies with `npm ci`, then run `npm run dev`. This starts Astro with the local Python feed server. Open `/app` for Read & Watch, `/` for the homepage, or `/app?demo=1` for the offline sample editions. The first live edition can take a minute to gather feeds. Edit the illustrated interface in `reader/web/`.
 
-Cloudflare Pages serves the web app and forwards its same-origin `/api/*` requests.
-One Supabase Edge Function handles sign-in, edition publishing, reading, feedback,
-bookmarks, and archive lookup. PostgreSQL keeps editions and job status in the
-private `daymark` schema. The browser uses secure, HTTP-only sign-in cookies.
-
-The original article and library views open articles inside Openband. They use full feed text first and can
-load readable text from a public publisher page or an existing public snapshot.
-Sources listed for archive lookup are checked as their articles open. If the
-reader cannot load the full text, the feed excerpt and alternative coverage
-remain available. Fetched reader text is returned privately for that session
-without adding a copy to the database.
+Cloudflare Pages serves the web app and proxies same-origin API requests to a Supabase Edge Function. PostgreSQL stores the public payload and owner data in separate tables in the private `daymark` schema. Owner sign-in uses secure HTTP-only cookies. Legacy owner article routes may still retrieve private reader text, including existing snapshots. They are outside the public publishing path.
 
 Existing installations use the original `daymark` service names and `DAYMARK_*` settings. These names also appear in the setup commands below.
 
@@ -61,7 +61,7 @@ Existing installations use the original `daymark` service names and `DAYMARK_*` 
 4. From the project root, deploy `daymark` using the Supabase CLI or the Edge
    Functions dashboard. The CLI uses `supabase functions deploy daymark --project-ref PROJECT_REF`.
    The project config disables the function gateway's legacy JWT check. The function
-   verifies the Pages proxy or cron secret and authenticates the browser through Supabase Auth.
+   verifies the Pages proxy or cron secret and uses Supabase Auth for owner routes.
 
 ## 2. Deploy Cloudflare Pages
 
@@ -104,16 +104,16 @@ A push to protected `main` in `otherhours/openband` runs one serialized producti
 
 1. Verify the accepted artifact, current Git head and provider targets.
 2. Upload the bundle to a Cloudflare preview and verify the served files against the build.
-3. Apply pending Openband migrations, publish the gathered Read & Watch edition, and deploy the `daymark` Edge Function. Check the signed-out session through the live Pages proxy.
+3. Apply pending Openband migrations, publish the gathered Read & Watch edition, and deploy the `daymark` Edge Function. Check the signed-out session, both public payloads and owner bookmark denial through the live Pages proxy.
 4. Upload the same bundle to the Pages production branch. Check the live assets, release commit and API session at [openband.pages.dev](https://openband.pages.dev/).
 
 The first release checks the existing private schema before recording new migrations in `daymark.release_migration`. Each migration and its checksum commit together. Later releases skip previously applied files and stop if history differs. Other applications in the shared Supabase project keep their own migration history. If a step fails, inspect the failed job and retry it while its commit is still the head of `main`. An already committed database migration stays applied if a later provider step fails.
 
-The production gate is specific to the Otherhours repository and Pages project. For a separate installation, build with `npm ci` and `npm run build`, apply the migrations, deploy the Edge Function, and configure the Pages bindings above. Generate the first edition with `python3 reader/build_static.py --edition-data .ci/reader` and run `deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json` with the database URL and project reference configured. Upload the contents of `dist/` to Pages and sign in at `/app`.
+The production gate is specific to the Otherhours repository and Pages project. For a separate installation, build with `npm ci` and `npm run build`, apply the migrations, deploy the Edge Function, and configure the Pages bindings above. Generate the first edition with `python3 reader/build_static.py --edition-data .ci/reader` and run `deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json` with the database URL and project reference configured. Upload the contents of `dist/` to Pages and visit `/app` without a session.
 
 ## 3. Schedule the morning edition
 
-The GitLab schedule **Publish Read & Watch** runs against the protected `main` branch at `0 6 * * *` in `America/New_York`. It gathers publisher feeds and YouTube uploads and publishes them together in the private `daymark.illustrated_edition` table. The application reads the last successful edition if a refresh fails. Production releases also gather and publish an edition before promoting the new Pages build.
+The GitLab schedule **Publish Read & Watch** runs against the protected `main` branch at `0 6 * * *` in `America/New_York`. It gathers publisher feeds and YouTube uploads and publishes them together in `daymark.public_edition`. The same validated edition updates the owner reader. The public table starts empty and never imports a legacy edition. The application reads the last successful edition if a refresh fails. Production releases also gather and publish an edition before promoting the new Pages build.
 
 The original paper and its edition history use a separate Supabase morning job.
 
@@ -128,12 +128,13 @@ Keep the job's timezone consistent with `DAYMARK_TZ` if changing the schedule.
 
 For owner corrections to a thread or a future feature selection, see the [editorial maintenance commands](scripts/README.md).
 
+## Before opening anonymous access
+
+Keep external access controls in place until the first validated publication. Check any previous preview deployments and retained GitLab downloads independently. The new developer-only preview artifact uses a link-only edition, but earlier artifacts retain their original access settings. Verify in a signed-out browser that the shared edition loads without owner cookies and `/api/reader/saved` returns 401. If a rollback is needed, restore external access controls first. Never point public reads to an old illustrated snapshot.
+
 ## Verification
 
-Run `deno test --allow-env` from the project root. Run `node --test tests/release/*.mjs` for the release checks. Check the Edge Function with
-`deno check supabase/functions/daymark/index.ts`. After provisioning, confirm
-sign-in and sign-out, a manual refresh, a Wayback lookup, an earlier edition,
-and the first scheduled run against the live project.
+Run `python3 -m unittest discover -s reader`, `deno test --frozen --allow-env`, `deno check --frozen supabase/functions/daymark/index.ts` and `node --test tests/release/*.mjs`. After `npm run build`, run `node scripts/ci/check-bundle.mjs` and `node scripts/ci/check-reading.mjs` with `OPENBAND_BROWSER_TOOLS` set to the directory containing a Playwright installation. The browser suite covers public personalization, owner login and the sample edition at desktop and phone widths.
 
 ## License
 

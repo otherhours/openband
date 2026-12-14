@@ -22,8 +22,8 @@
   }
 
   async function json(url) {
-    const response = await fetch(url, { mode: "same-origin", redirect: "error" });
-    if (response.status === 401 && document.documentElement.hasAttribute("data-hosted")) location.search = "?signin=1";
+    const response = await fetch(url, { credentials: window.OpenbandLocal ? "omit" : "same-origin", mode: "same-origin", redirect: "error" });
+    if (response.status === 401 && !window.OpenbandLocal && document.documentElement.hasAttribute("data-hosted")) location.search = "?signin=1";
     if (!response.ok) throw new Error("Feed unavailable");
     return response.json();
   }
@@ -31,7 +31,10 @@
   function loadPublishedWatch(edition) {
     if (!publishedWatch || publishedEdition !== edition) {
       publishedEdition = edition;
-      publishedWatch = json("/api/reader/watch").catch(error => {
+      publishedWatch = json(window.OpenbandLocal ? "/api/public/watch" : "/api/reader/watch").then(data => {
+        window.OpenbandLocal?.validatePublic("watch", data);
+        return data;
+      }).catch(error => {
         if (publishedEdition === edition) publishedWatch = null;
         throw error;
       });
@@ -40,6 +43,7 @@
   }
 
   function readSettings() {
+    if (window.OpenbandLocal) return window.OpenbandLocal.get("creators") ?? null;
     try {
       const value = JSON.parse(localStorage.getItem(settingsKey));
       if (Array.isArray(value)) return value.filter(c => c && channelId.test(c.id) && typeof c.name === "string");
@@ -118,7 +122,7 @@
     const manage = button("Manage creators", () => {
       editor.hidden = !editor.hidden;
       manage.setAttribute("aria-expanded", String(!editor.hidden));
-      if (!editor.hidden) input.focus();
+      if (!editor.hidden) (window.OpenbandLocal ? followed.firstElementChild : input)?.focus();
     }, "btn ghost");
     manage.setAttribute("aria-expanded", "false");
     controls.append(filter, manage);
@@ -139,6 +143,7 @@
     form.append(input, add);
     const message = element("p", "ob-watch-note");
     message.setAttribute("role", "status");
+    if (window.OpenbandLocal) form.hidden = true;
     editor.append(followed, form, message);
 
     const network = element("p", "ob-watch-note");
@@ -158,6 +163,9 @@
     const channelOrder = () => (preferences ?? source).filter(c => c.enabled !== false);
 
     function save() {
+      if (window.OpenbandLocal) {
+        return window.OpenbandLocal.set("creators", preferences.map(c => ({...c, enabled: c.enabled !== false})));
+      }
       try { localStorage.setItem(settingsKey, JSON.stringify(preferences)); } catch (_) { /* Per-tab follows remain usable. */ }
     }
 
@@ -167,12 +175,12 @@
       return [...known.values()];
     }
 
-    function changeFollows(channel, enabled) {
+    async function changeFollows(channel, enabled) {
       const id = channel.id;
       preferences = catalog().map(c => c.id === id ? { ...c, enabled } : c);
       if (!preferences.some(c => c.id === id)) preferences.push({ ...channel, enabled });
       page = 0;
-      save();
+      await save();
       window.dispatchEvent(new Event("openband:creators-changed"));
       render();
       refresh();
@@ -186,8 +194,9 @@
       for (const c of catalog()) {
         const on = active.has(c.id);
         if (on) filter.add(new Option(c.name, c.id));
-        const b = button((on ? "✓ " : "+ ") + c.name, () => {
-          changeFollows(c, !on);
+        const b = button((on ? "✓ " : "+ ") + c.name, async () => {
+          b.disabled = true;
+          await changeFollows(c, !on);
           [...followed.children].find(child => child.dataset.creator === c.id)?.focus();
         }, "ob-creator-toggle");
         b.dataset.creator = c.id;
@@ -334,7 +343,7 @@
           channel = hosted ? result.channel : result;
         }
         if (!channelId.test(channel?.id) || !channel.name) throw new Error("Missing channel");
-        changeFollows(channel, true);
+        await changeFollows(channel, true);
         input.value = "";
         message.textContent = "Following " + channel.name + ".";
       } catch (_) {
@@ -345,13 +354,23 @@
     async function load() {
       render();
       try {
-        const data = hosted ? await loadPublishedWatch(options.edition) : window.OpenbandWatchSnapshot || await json("watch.json");
+        const data = hosted || window.OpenbandLocal ? await loadPublishedWatch(options.edition) : window.OpenbandWatchSnapshot || await json("watch.json");
         if (root.firstElementChild !== section) return;
         accept(data);
         if (hosted) defaultChannels = new Set(data.channels.map(channel => channel.id));
       } catch (_) {
         if ((staticFeed || hosted) && root.firstElementChild === section) {
           ready = true;
+          if (window.OpenbandLocal) {
+            const retry = element("button", "choice", "Retry videos");
+            retry.onclick = () => {
+              ready = false;
+              network.replaceChildren();
+              load();
+            };
+            list.replaceChildren(element("p", "ob-watch-empty", "Videos are unavailable right now."), retry);
+            return;
+          }
           network.textContent = "The saved video edition is unavailable.";
           renderFeed();
           if (!preferences?.length) return;
@@ -364,7 +383,7 @@
   // The related-story catalog uses the same published feed and creator preferences
   // as Watch. Requests for additional creators are batched once per catalog load.
   async function relatedFeed(options) {
-    const feed = options.hosted
+    const feed = options.hosted || window.OpenbandLocal
       ? await loadPublishedWatch(options.edition)
       : window.OpenbandWatchSnapshot || await json(options.static ? "watch.json" : "api/watch");
     const followed = (readSettings() ?? feed.channels).filter(channel => channel.enabled !== false);
