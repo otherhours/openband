@@ -32,6 +32,23 @@ export async function checkPublic(page, origin, width) {
   try {
     await page.locator('.intro-actions a[href="/app?sample=1"]').click();
     await lineup.locator('.lineup-title').waitFor();
+    const headline = lineup.locator('.lineup-title a');
+    const publisher = lineup.locator('.lineup-publisher');
+    const legend = lineup.locator('.rating-legend button').first();
+    const original = await headline.innerText();
+    await legend.press('ArrowRight');
+    assert.equal(await headline.innerText(), original);
+    assert.ok(await legend.evaluate(button => button === document.activeElement));
+    await headline.press('ArrowRight');
+    assert.notEqual(await headline.innerText(), original);
+    await headline.press('ArrowLeft');
+    assert.equal(await headline.innerText(), original);
+    assert.equal(await publisher.innerText(), 'Read at Semafor');
+    await button('Flip headline').click();
+    assert.equal(await publisher.innerText(), 'Read at Riverside Journal');
+    assert.equal(await publisher.getAttribute('href'), edition.stories[0].articles[1].url);
+    await checkWidth();
+    await button('Flip headline').click();
     await lineup.locator('.rating-segments button').first().click();
     await lineup.locator('.rating-outlets').getByText(/Riverside Journal/).waitFor();
     await lineup.locator('.rating-legend button').first().click();

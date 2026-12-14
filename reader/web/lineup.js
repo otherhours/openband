@@ -273,7 +273,7 @@ window.OpenbandLineup = (() => {
         label.textContent = article.source;
       }
       storyLink.textContent = article.title;
-      publisher.textContent = local ? "Read original" : article.source;
+      publisher.textContent = local ? "Read at " + article.source : article.source;
       publisher.dataset.publisher = article.source;
       if (/^https?:\/\//i.test(article.url || "")) {
         publisher.href = article.url;
@@ -412,8 +412,9 @@ window.OpenbandLineup = (() => {
     lineup.addEventListener("keydown", event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      event.preventDefault();
       const fromRow = event.target.closest(".lineup-row");
+      if (local && !fromRow && event.target !== storyLink) return;
+      event.preventDefault();
       const at = current + (event.key === "ArrowLeft" ? -1 : 1);
       if (at < 0 || at >= sequence.length || !local && Math.floor(at / SET_SIZE) !== Math.floor(current / SET_SIZE)) return;
       select(at);
