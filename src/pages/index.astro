@@ -5,17 +5,19 @@ import Paper from '../layouts/Paper.astro';
   <Fragment slot="head">
     <script is:inline defer src="/legacy-links.js"></script>
   </Fragment>
-  <a slot="navigation" href="#guide">Reader guide</a>
+  <Fragment slot="navigation">
+    <a href="/app">Read</a><a href="/app#watch">Watch</a><a href="/app#newsletter">Newsletter</a>
+  </Fragment>
   <section class="intro" aria-labelledby="intro-title">
-    <div class="intro-copy"><p class="kicker">The Otherhours daily paper</p>
+    <div class="intro-copy"><p class="kicker">Openband · The Otherhours daily paper</p>
       <h1 id="intro-title">Read <em>&amp; Watch.</em></h1>
       <p class="intro-deck">Compare coverage, discover new perspectives, and get recommendations that stay in your browser. No sign-in required.</p>
-      <div class="intro-actions"><a class="primary" href="/app">Open Read &amp; Watch</a><a href="/app?demo=1">Read a sample edition</a></div>
+      <div class="intro-actions"><a class="primary" href="/app">Open Read &amp; Watch</a><a href="/app?sample=1">Read a sample edition</a></div>
     </div>
-    <a class="intro-paper" href="/app?demo=1" aria-label="Read the September 27 DART sample edition">
-      <div class="intro-dateline"><span>Sample edition</span><time datetime="2022-09-27">27 Sep 2022</time></div>
+    <a class="intro-paper" href="/app?sample=1" aria-label="Explore today’s sample edition">
+      <div class="intro-dateline"><span>Sample edition</span><span>Today’s six</span></div>
       <div class="intro-art cover-space"></div>
-      <div class="intro-story"><p class="kicker">Science</p><h2>DART hits its asteroid. Now Earth has to listen.</h2><p>Inside the mission to change a moonlet’s orbit, and the observations that would tell us whether it worked.</p></div>
+      <div class="intro-story"><p class="kicker">Compare coverage</p><h2>One story, different headlines.</h2><p>Explore today’s reporting and try your own recommendations. Sample choices disappear when you leave.</p></div>
     </a>
   </section>
   <section class="reader-guide" id="guide" aria-labelledby="guide-title">
@@ -24,5 +26,6 @@ import Paper from '../layouts/Paper.astro';
     <dt>Make it yours</dt><dd>Choose topics in For you. Save stories and tell Openband what you’d like more or less of. Read full articles at the publisher.</dd>
     <dt>Watch your creators</dt><dd>Open Watch for recent uploads. Use Manage creators to choose whose videos appear in your feed.</dd></dl>
   </section>
-  <a slot="footer" href="/app">Open the app</a>
+  <a slot="footer" href="#guide">Reader guide</a>
+  <a slot="footer" href="/app?demo=1">Historical editions · 2022</a>
 </Paper>

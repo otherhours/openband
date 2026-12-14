@@ -8,7 +8,17 @@ async function openReader() {
       const [{ createLocalReader }, { personalize }] = await Promise.all([
         import('./local-reader.js'), import('./personalization.js'),
       ]);
-      const local = await createLocalReader();
+      const sample = new URLSearchParams(location.search).get('sample') === '1';
+      const local = await createLocalReader({ sample });
+      if (sample) {
+        const banner = document.createElement('aside');
+        banner.className = 'sample-banner';
+        const exit = document.createElement('a');
+        exit.href = '/app';
+        exit.textContent = 'Exit sample';
+        banner.append('Sample edition · Changes reset on reload. ', exit);
+        document.querySelector('.topbar').after(banner);
+      }
       window.OpenbandLocal = Object.assign(local, personalize(local));
       document.documentElement.setAttribute('data-public', '');
       await import('/illustrated/app.js');

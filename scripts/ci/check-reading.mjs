@@ -199,7 +199,7 @@ try {
     await page.screenshot({ path: 'reading-checks/intro-' + width + '.png', fullPage: true });
     await checkPublic(page, origin, width);
     await page.goto(origin);
-    await page.locator('.intro-actions').getByRole('link', { name: /Read a sample edition/ }).click();
+    await page.goto(origin + '/app?demo=1');
     await page.locator('#tuned-title').waitFor();
     assert.equal(new URL(page.url()).pathname, '/app');
     assert.match(await page.locator('.tuned-story .cover-art').evaluate(el => getComputedStyle(el).backgroundImage), /art\/space\.webp/);

@@ -50,3 +50,15 @@ Deno.test('public coverage briefs use measured headline, country and ownership c
   assert.equal(brief({articles, countries: ['US', 'UK']}), 'Coverage spans 2 countries and 2 distinct headlines.');
   assert.equal(brief({articles, owners: [['News Group', 2]]}), 'News Group owns 2 of the 3 outlets covering this story.');
 });
+
+Deno.test('flipped coverage keeps the selected outlet first and compares distinct wording', () => {
+  const title = 'Council adopts new budget';
+  const articles = [article('A', title), article('B', title), article('C', 'New library gets funding')];
+  const story = {title, articles};
+  const result = compare(story, articles[2]);
+  assert.equal(result.lead.article, articles[2]);
+  assert.equal(result.alternate.outlets.length, 2);
+  assert.equal(result.remaining.length, 0);
+  assert.equal(compare(story, articles[1]).lead.article, articles[1]);
+  assert.equal(compare(story).lead.article, articles[0]);
+});

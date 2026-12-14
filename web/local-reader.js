@@ -52,7 +52,7 @@ function transaction(db, operation, mode = 'readwrite') {
   });
 }
 
-export async function createLocalReader() {
+export async function createLocalReader({ sample = false } = {}) {
   let db, channel;
   const data = new Map();
   const get = key => data.get(key);
@@ -94,7 +94,7 @@ export async function createLocalReader() {
     } catch { temporary(); }
   }
   const set = (key, value) => change([[key, value]]);
-  try {
+  if (!sample) try {
     db = await openDatabase();
     db.onversionchange = temporary;
     await transaction(db, store => {
@@ -179,7 +179,7 @@ export async function createLocalReader() {
     }
   }
   return {
-    topics, profile, get, set, change, enabled, signal, picks, reset, backup, restore, save, validatePublic,
+    sample, topics, profile, get, set, change, enabled, signal, picks, reset, backup, restore, save, validatePublic,
     saved: () => entries('save:').map(([, value]) => value),
     persistent: () => Boolean(db),
     clear: () => change([], true),

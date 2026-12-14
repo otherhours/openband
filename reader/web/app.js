@@ -170,7 +170,7 @@ const Data = {
       if ((blindspot === "left" || blindspot === "right") && s.blindspot !== blindspot) return false;
       if (q) {
         const hay = (s.title + " " + (s.summary || "") + " " +
-                     s.articles.map((a) => a.source).join(" ")).toLowerCase();
+                     s.articles.map((a) => local ? a.source + " " + a.title : a.source).join(" ")).toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -719,15 +719,16 @@ function headlineGroup(group, label, storyId) {
   return box;
 }
 
-function headlineComparison(story) {
+function headlineComparison(story, selected, title) {
   const section = el("section", "headline-comparison");
   const heading = el("h2", null, "How outlets headlined it");
   heading.id = "coverage-heading";
   heading.tabIndex = -1;
   section.appendChild(heading);
-  const {lead, alternate, remaining} = window.OpenbandCoverage.compare(story);
+  const {lead, alternate, remaining} = window.OpenbandCoverage.compare(story, selected);
   if (!lead) return section;
   section.appendChild(headlineGroup(lead, lead.outlets.length > 1 ? "Shared wording" : "Lead headline", story.id));
+  if (title) section.querySelector("blockquote").replaceWith(title);
   if (alternate) section.appendChild(headlineGroup(alternate, "Another headline", story.id));
   if (remaining.length) {
     const more = el("details", "comparison-detail more-wordings");
@@ -874,13 +875,15 @@ async function openStory(id, compare, articleId) {
   const outlets = count + (count === 1 ? " outlet" : " outlets");
   if (local) {
     local.signal(story, compare ? {compared: true} : {opened: true});
-    const heading = readerHeader("story", story.title, ["Coverage from " + outlets, ...story.countries].join(" · "));
+    const selected = story.articles.find(article => article.id === articleId) ||
+      story.articles.find(article => article.title === story.title) || story.articles[0];
+    const heading = readerHeader("compare", selected.title, "Coverage from " + outlets);
     $("#reader-tools").append(window.OpenbandSaves.button(story));
     const coverage = el("div", "reader-comparison");
-    const original = publisherLink(window.OpenbandStoryText.selectArticle(story, articleId));
-    if (original) coverage.append(original);
+    appendCoverage(coverage, story, selected, heading);
+    const brief = window.OpenbandCoverage.coverageBrief(story);
+    if (brief) coverage.append(el("p", "story-meta", brief));
     coverage.append(local.feedback(story));
-    appendCoverage(coverage, story);
     $("#reader-content").append(coverage);
     readerReady(heading);
     return;
@@ -907,8 +910,8 @@ async function openStory(id, compare, articleId) {
   readerReady(heading);
 }
 
-function appendCoverage(body, story) {
-  body.appendChild(headlineComparison(story));
+function appendCoverage(body, story, selected, heading) {
+  body.appendChild(headlineComparison(story, selected, heading));
   body.appendChild(el("h2", null, "Outlets by publisher rating"));
   body.appendChild(biasBar(story.bar, story.outlet_count));
   body.appendChild(biasLegend(story.bar, story.outlet_count));
@@ -981,6 +984,11 @@ function loading(message) {
   return wrap;
 }
 
+function distribution(story) {
+  return [el("span", "rating-label", "Outlets by publisher rating"),
+    biasBar(story.bar, story.outlet_count), biasLegend(story.bar, story.outlet_count)];
+}
+
 async function renderStories(onlyBlindspots) {
   const epoch = state.epoch;
   const view = $("#view");
@@ -1009,23 +1017,39 @@ async function renderStories(onlyBlindspots) {
   if (epoch !== state.epoch) return;
   state.meta = payload.meta;
   function remainingStories() {
-    const stories = window.OpenbandLineup.unreadStories(payload.stories, payload.meta.generated);
+    const includeRead = local && (onlyBlindspots || params.get("q").trim());
+    const stories = includeRead ? payload.stories : window.OpenbandLineup.unreadStories(payload.stories, payload.meta.generated);
     state.total = stories.length;
     updateChrome();
     return stories;
   }
   if (!onlyBlindspots && payload.stories.length) {
-    const drawLineup = () => window.OpenbandLineup.mount(view, {
-      stories: remainingStories(),
-      generated: payload.meta.generated,
-      filtered: Boolean(params.get("q").trim()) || params.get("sort") !== "rank" || params.get("min_outlets") !== "2",
-      getFollowupCatalog,
-      getStory: id => Data.story(id),
-      onOpenArticle: recordRead,
-      onAdvance: drawLineup,
-      canRemove: story => story.added_by && Added.all().some(s => s.id === story.id),
-      onRemove: id => { Added.remove(id); show("stories"); },
-    });
+    const drawLineup = completed => {
+      window.OpenbandLineup.mount(view, {
+        distribution: local && distribution,
+        stories: remainingStories(),
+        generated: payload.meta.generated,
+        filtered: Boolean(params.get("q").trim()) || params.get("sort") !== "rank" || params.get("min_outlets") !== "2",
+        getFollowupCatalog,
+        getStory: id => Data.story(id),
+        onOpenArticle: recordRead,
+        onAdvance: drawLineup,
+        canRemove: story => story.added_by && Added.all().some(s => s.id === story.id),
+        onRemove: id => { Added.remove(id); show("stories"); },
+      });
+      if (completed) {
+        const notice = el("div", "completion-note");
+        const undo = el("button", "choice", "Undo");
+        notice.append(el("span", null, completed.keys.length + (completed.keys.length === 1 ? " story" : " stories") + " marked read"), undo);
+        undo.onclick = () => {
+          completed.restore();
+          drawLineup();
+          view.querySelector(".lineup-title a")?.focus();
+        };
+        view.prepend(notice);
+        undo.focus();
+      }
+    };
     drawLineup();
     return;
   }
@@ -1450,7 +1474,7 @@ function show(view) {
   else if (view === "for-you") {
     local.forYou(root, Data.bundle.stories, (grid, stories) => {
       window.OpenbandLineup.mount(grid, {
-        personal: true, stories, generated: Data.bundle.meta.generated,
+        personal: true, stories, distribution, generated: Data.bundle.meta.generated,
         getStory: id => Data.story(id), getFollowupCatalog, onOpenArticle: recordRead,
         canRemove: () => false,
       });
@@ -1650,8 +1674,10 @@ async function init() {
     target.focus();
   });
   if (local) {
+    $(".wordmark img").src = "/mark.svg";
+    document.querySelector('meta[name="theme-color"]').content = "#142d23";
     for (const item of document.querySelectorAll("[data-public-only]")) item.hidden = false;
-    $("#storage-note").hidden = local.persistent();
+    $("#storage-note").hidden = local.sample || local.persistent();
     $("#refresh").textContent = "Reload edition";
     $("#addbtn").hidden = true;
     $('a[href="#bias"]').hidden = true;
@@ -1700,6 +1726,17 @@ async function init() {
   });
   document.addEventListener("click", event => {
     const tools = $(".tools");
+    if (local && event.target.closest(".tool-menu a")) {
+      const hash = event.target.closest("a").hash;
+      const focusView = () => requestAnimationFrame(() => {
+        if (location.hash !== hash) return;
+        const target = $("#view h1") || $("#view");
+        target.tabIndex = -1;
+        target.focus({preventScroll: true});
+      });
+      if (hash === location.hash) focusView();
+      else window.addEventListener("hashchange", focusView, {once: true});
+    }
     if (!tools.contains(event.target) || event.target.closest(".tool-menu a, .tool-menu button")) tools.open = false;
     const link = event.target.closest("a");
     if (!link || !readingRoute(link.getAttribute("href")) || event.defaultPrevented ||

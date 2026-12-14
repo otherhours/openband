@@ -27,7 +27,7 @@ window.OpenbandCoverage = (() => {
     return additions.length >= 2 || additions.some(word => /\d/.test(word) || ["no", "not", "never"].includes(word));
   }
 
-  function compare(story) {
+  function compare(story, selected) {
     const groups = new Map();
     const seenOutlets = new Set();
     for (const article of story.articles || []) {
@@ -43,10 +43,19 @@ window.OpenbandCoverage = (() => {
     const leadKey = wording(story.title);
     const ordered = [...groups.values()].sort((a, b) =>
       b.outlets.length - a.outlets.length || Number(b.key === leadKey) - Number(a.key === leadKey));
+    // Keep the chosen outlet first when arriving from a flipped headline.
+    if (selected) {
+      const index = ordered.findIndex(group => group.outlets.includes(selected));
+      if (index >= 0) {
+        const [chosen] = ordered.splice(index, 1);
+        chosen.article = selected;
+        ordered.unshift(chosen);
+      }
+    }
     const [lead, ...other] = ordered;
     if (!lead) return {lead: null, alternate: null, remaining: []};
     const leadWords = detailWords(lead.article.title);
-    const alternate = other.find(group => introducesDetails(leadWords, group.article.title));
+    const alternate = other.find(group => introducesDetails(leadWords, group.article.title)) || (selected && other[0]);
     return {lead, alternate, remaining: other.filter(group => group !== alternate)};
   }
 

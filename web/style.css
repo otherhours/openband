@@ -726,3 +726,20 @@ body:has(.reading-page:not(.dossier)) {
 main:has(.reading-page:not(.dossier)) .primary { color: #f4f0df; }
 main:has(.reading-page:not(.dossier)) .primary:hover { background: #244534; }
 .reading-page:not(.dossier) .reading-header h1 { font-family: var(--serif); font-weight: 500; letter-spacing: -.035em; }
+
+/* The front door uses the same paper and masthead as the public edition. */
+body:has(.intro-paper) {
+  --bg:#faf8ef; --text:#242420; --soft:#41453d; --muted:#535d56;
+  --surface:#f3eee1; --rule:#d6d3c5; --line:#d6d3c5; --lime:#096445;
+  --orange:#1e739b; color-scheme:light;
+}
+.intro-actions .primary {background:#142d23;border-color:#142d23;color:#fffdf6}
+.intro-actions .primary:hover {background:#096445}
+body:has(.intro-paper) .site-footer {flex-wrap:wrap}
+body:has(.intro-paper) .footer-brand img {background:#142d23;border-radius:4px;padding:2px}
+@media(max-width:620px) {
+  body:has(.intro-paper) .header-inner {display:flex;gap:12px;min-height:60px;padding:0}
+  body:has(.intro-paper) .brand {font-size:0;gap:0}
+  body:has(.intro-paper) .brand img {width:29px;height:29px}
+  body:has(.intro-paper) .header-utility {display:none}
+}

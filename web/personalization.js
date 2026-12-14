@@ -25,23 +25,24 @@ function choose(list, item, on) {
 }
 
 export function personalize(local) {
-  function interestChoices(key, labels) {
+  function interestChoices(key, labels, store = local) {
     const row = node('div', '', 'interest-choices');
     for (const value of labels) {
       const name = key === 'publishers' ? value : label(value);
       const choice = button(name, () => {
         const on = choice.getAttribute('aria-pressed') !== 'true';
-        const changes = [[key, choose(local.get(key) || [], value, on)]];
+        const changes = [[key, choose(store.get(key) || [], value, on)]];
         if (on && key !== 'publishers') {
           const other = key === 'topics' ? 'muted' : 'topics';
-          changes.push([other, choose(local.get(other) || [], value, false)]);
+          changes.push([other, choose(store.get(other) || [], value, false)]);
           for (const control of document.querySelectorAll('[data-interest]')) {
             if (control.dataset.interest === other + '/' + value) control.setAttribute('aria-pressed', 'false');
           }
         }
-        local.change(changes);
+        store.change(changes);
         choice.setAttribute('aria-pressed', String(on));
-      }, local.get(key)?.includes(value) || false);
+      }, store.get(key)?.includes(value) || false);
+      if (key === 'muted') choice.setAttribute('aria-label', 'Leave ' + name + ' out of For you');
       choice.dataset.interest = key + '/' + value;
       row.append(choice);
     }
@@ -58,7 +59,7 @@ export function personalize(local) {
       for (const other of document.querySelectorAll('[data-rating-for]')) {
         if (other.dataset.ratingFor === story.id) other.setAttribute('aria-pressed', String(Number(other.value) === rating));
       }
-      status.textContent = rating ? 'Preference saved' : 'Preference removed';
+      status.textContent = rating ? 'Preference saved for For you' : 'Preference removed';
     }, local.get(key)?.rating === value);
     const status = node('span');
     status.setAttribute('role', 'status');
@@ -69,7 +70,9 @@ export function personalize(local) {
       row.append(control);
     }
     row.append(status);
-    return row;
+    const options = node('details', '', 'tune');
+    options.append(node('summary', 'Tune For you'), row);
+    return options;
   }
 
   function forYou(root, stories, mount) {
@@ -92,24 +95,24 @@ export function personalize(local) {
       else grid.replaceChildren(node('p', 'You’re caught up for this edition. Try adjusting your interests or explore the lineup.', 'empty'));
     };
     if (!local.get('welcomed')) {
-      const finish = async () => {
-        await local.set('welcomed', true);
+      const draft = new Map();
+      const store = {
+        get: key => draft.get(key) ?? local.get(key),
+        change: changes => changes.forEach(([key, value]) => draft.set(key, value)),
+      };
+      const finish = async apply => {
+        await local.change([...(apply ? draft : []), ['welcomed', true]]);
         if (!section.isConnected) return;
         choices.remove();
         paint();
         title.tabIndex = -1;
         title.focus();
       };
-      const initial = local.get('topics') || [];
-      const initialMuted = local.get('muted') || [];
       choices.append(node('h2', 'What would you like to read more about?'),
         node('p', 'Choose a few topics or explore the selection below. Your choices and reading history stay in this browser.'),
-        interestChoices('topics', local.topics),
-        button('Create my edition', finish),
-        button('Skip for now', () => {
-          local.change([['topics', initial], ['muted', initialMuted]]);
-          finish();
-        }));
+        interestChoices('topics', local.topics, store),
+        button('Create my edition', () => finish(true)),
+        button('Skip for now', () => finish(false)));
       section.append(choices);
     }
     section.append(grid);
@@ -138,7 +141,31 @@ export function personalize(local) {
     section.append(node('h2', 'Follow topics'), interestChoices('topics', local.topics),
       node('h2', 'Leave out of For you'), interestChoices('muted', local.topics));
     const sources = node('details');
-    sources.append(node('summary', 'Follow publishers'), interestChoices('publishers', publishers));
+    const search = node('input', '', 'search');
+    search.type = 'search';
+    search.placeholder = 'Search publishers';
+    search.setAttribute('aria-label', search.placeholder);
+    const results = node('div');
+    function renderPublishers() {
+      const followed = local.get('publishers') || [];
+      const query = search.value.trim().toLowerCase();
+      const matches = publishers.filter(name => name.toLowerCase().includes(query));
+      results.replaceChildren();
+      for (const on of [true, false]) {
+        const names = matches.filter(name => followed.includes(name) === on);
+        if (names.length) results.append(node('h3', on ? 'Following' : 'Other publishers'), interestChoices('publishers', names));
+      }
+      if (!matches.length) results.append(node('p', 'No publishers match your search.'));
+    }
+    search.addEventListener('input', renderPublishers);
+    results.addEventListener('click', event => {
+      const key = event.target.dataset.interest;
+      if (!key) return;
+      renderPublishers();
+      Array.from(results.querySelectorAll('button')).find(item => item.dataset.interest === key)?.focus({preventScroll: true});
+    });
+    renderPublishers();
+    sources.append(node('summary', 'Follow publishers'), search, results);
     section.append(sources, link('Manage creators in Watch', '#watch'));
     const history = node('details');
     history.append(node('summary', 'What Openband has learned · ' + profile.signals.length));
@@ -157,6 +184,11 @@ export function personalize(local) {
       settings(root, edition);
       root.querySelector('input').focus();
     }));
+    if (local.sample) {
+      section.append(node('p', 'Sample choices stay separate from your edition and disappear when you leave or refresh.'));
+      root.replaceChildren(section);
+      return;
+    }
     const file = node('input');
     file.type = 'file';
     file.accept = 'application/json,.json';

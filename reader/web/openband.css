@@ -223,3 +223,93 @@ body[data-view="watch"] .edition-line {margin-top:32px}
   [data-public] .filter-trigger {font-size:0;gap:0;padding:0;min-width:32px}
   .personal-head {margin-bottom:16px}
 }
+
+/* Public edition shares the paper's masthead, with warm stock for reading. */
+:root[data-public] {
+  --bg:#faf8ef; --surface:#fffdf6; --paper:#fffdf6; --surface-2:#efece0;
+  --ink:#242420; --text:#242420; --border:#d6d3c5; --signal:#e4db8c;
+  --lavender:#e5ebdb; --peach:#f3eee1;
+}
+[data-public] .topbar {background:#142d23;color:#f4f0df}
+[data-public] .topbar :is(.destination:not([aria-current="page"]),summary) {color:#f4f0df}
+[data-public] .topbar :is(.destination:not([aria-current="page"]),summary):hover {background:#314738}
+[data-public] .topbar :focus-visible {outline-color:#f4b76d}
+[data-public] .tool-menu {color:var(--text)}
+[data-public] .tool-menu :focus-visible {outline-color:#1e739b}
+[data-public] :is(.page-title,.lineup-heading h1,.ob-watch-head h1) {letter-spacing:-.045em;word-spacing:.045em}
+[data-public] .lineup-row {background:transparent}
+[data-public] .lineup-row:hover {background:var(--surface-2)}
+[data-public] .lineup-row[aria-current="true"] {background:#e5ebdb;box-shadow:inset 3px 0 var(--accent)}
+[data-public] .lineup-row[aria-current="true"] .lineup-number {color:var(--accent)}
+[data-public] .lineup-cover {aspect-ratio:3.7}
+[data-public] .lineup-feature-body {padding:clamp(16px,2vw,28px)}
+[data-public] .lineup-title {font-size:clamp(30px,3vw,44px);letter-spacing:-.033em;line-height:1.09}
+[data-public] .lineup-credit {align-items:center;margin-bottom:5px}
+[data-public] .lineup-brief-label {font:700 14px var(--sans);letter-spacing:0;text-transform:none}
+[data-public] .lineup-flip {margin-left:auto;min-height:36px;padding:0 3px}
+.lineup-alternate:not(:empty) {margin-top:16px;border-top:1px solid var(--border);padding-top:12px}
+.lineup-alternate strong {font:700 14px var(--sans);color:var(--accent)}
+.lineup-alternate p {margin:5px 0 0;font:400 clamp(23px,2.25vw,32px)/1.12 var(--serif);letter-spacing:-.025em;overflow-wrap:anywhere}
+[data-public] .lineup-excerpt {font:500 13px/1.4 var(--sans)}
+.lineup-ratings:not(:empty) {margin-top:14px}
+.rating-label {font:600 12px var(--sans)}
+.lineup-ratings .biasbar {margin-top:6px;height:8px}
+.lineup-ratings .biaslegend {gap:4px 12px}
+[data-public] .lineup-actions {margin-top:16px;gap:6px 14px}
+[data-public] .lineup-compare {color:#fffdf6;background:#142d23;border-color:#142d23}
+[data-public] .lineup-compare:hover {background:var(--accent)}
+[data-public] .lineup-publisher {display:inline-flex;align-items:center;min-height:44px;font-size:13px}
+[data-public] .lineup-save-slot button {min-height:44px}
+.tune {font:600 13px var(--sans);margin-top:4px}
+.tune summary {cursor:pointer;color:var(--muted);width:fit-content;padding-block:12px}
+.tune .story-feedback {margin:0}
+.lineup-complete {min-height:44px;background:none;border:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-size:14px}
+.lineup-blindspots {display:block;color:var(--accent);font-size:14px;font-weight:600;border-top:1px solid var(--border);padding:14px 10px;text-underline-offset:3px}
+.completion-note,.sample-banner {background:#e5ebdb;padding:8px 14px;text-align:center;font-size:14px}
+.completion-note {margin-bottom:12px}
+.completion-note button,.sample-banner a {margin-left:10px}
+.preferences input.search {width:100%;min-height:44px;margin:6px 0 12px}
+[data-public] #reader-content[data-kind="compare"] .reader-header {display:block;margin:20px 0 6px}
+[data-public] .reader-comparison {max-width:none}
+[data-public] .headline-comparison {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 32px}
+[data-public] .headline-comparison > :is(h2,details,.headline-group:only-of-type) {grid-column:1/-1}
+[data-public] .headline-comparison > .headline-group :is(#reader-title,blockquote) {
+  font:400 clamp(25px,2.6vw,37px)/1.12 var(--serif);letter-spacing:-.028em;margin:10px 0;
+}
+[data-public] .reader-comparison .wording-sources a {display:inline-block;padding-block:6px}
+@media(max-width:680px) {
+  [data-public] .headline-comparison {grid-template-columns:minmax(0,1fr);gap:4px}
+  [data-public] .lineup-heading {flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  [data-public] .lineup-heading h1 {font-size:clamp(30px,8vw,39px)}
+  [data-public] .lineup-position {max-width:60px}
+  [data-public] .lineup-feature-body {padding:10px 14px}
+  [data-public] .lineup-title {font-size:26px}
+  [data-public] .lineup-cover {aspect-ratio:5}
+  [data-public] .lineup-alternate {margin-top:10px;padding-top:7px}
+  [data-public] .lineup-alternate p {font-size:21px}
+  [data-public] .lineup-actions {gap:4px 7px;margin-top:10px}
+  [data-public] .lineup-actions :is(.lineup-compare,.lineup-publisher,button) {font-size:12px}
+  [data-public] .lineup-actions .lineup-compare {padding-inline:7px}
+  [data-public] .lineup-actions .lineup-save-slot button {padding-inline:6px}
+  [data-public] .lineup-compare {padding:7px 9px}
+  [data-public] .lineup-excerpt {margin-top:9px}
+  [data-public] .lineup-alternate:not([hidden]) + .lineup-excerpt {display:none}
+  [data-public] .lineup-index {scroll-margin-top:12px}
+  [data-public] .lineup-ratings {margin-top:5px}
+  [data-public] .lineup-layout {gap:12px}
+  [data-public] .edition-line {margin-top:12px}
+}
+@media(max-width:520px) {
+  [data-public] .wordmark span {position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}
+  [data-public] .topbar-inner {display:flex;gap:6px}
+  [data-public] .destinations {flex:1;justify-content:center}
+  [data-public] .destination {padding:0 6px;flex:auto;font-size:13px}
+  [data-public] .destination svg {display:none}
+  [data-public] .tools summary {width:40px}
+}
+
+.lineup-jump {display:none}
+@media(max-width:680px) {
+  .lineup-jump {display:block;min-height:44px;background:none;border:0;color:var(--accent);font:600 13px var(--sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  .lineup-transport:has(.lineup-jump) .lineup-position {display:none}
+}
