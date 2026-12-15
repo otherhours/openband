@@ -15,9 +15,10 @@ and dependency-free:
 """
 import math
 import re
+import unicodedata
 from collections import defaultdict
 
-TOKEN_RE = re.compile(r"[a-z0-9']+")
+TOKEN_RE = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
 
 STOPWORDS = set("""
 a about above after again against all am an and any are aren't as at be because been
@@ -44,7 +45,9 @@ analysis exclusive breaking heres whats trump's people man woman
 MAX_BLOCK_DF = 0.06
 # Tokens rarer than this many docs can't help either -- they appear in one article.
 MIN_BLOCK_DF = 2
-SIM_THRESHOLD = 0.32
+# Tuned together on dated title pairs. See docs/discovery.md for the split.
+IDF_EXPONENT = 0.8
+SIM_THRESHOLD = 0.36
 MIN_SHARED = 2          # candidate pairs must share at least this many tokens
 MAX_GAP_DAYS = 6.0      # never merge articles this far apart in time
 
@@ -69,7 +72,9 @@ def state_court_jurisdiction(title):
 
 
 def tokenize(text):
-    return [t for t in TOKEN_RE.findall(text.lower())
+    text = unicodedata.normalize("NFKC", text).casefold().replace("’", "'").replace("‘", "'")
+    tokens = (t.removesuffix("'s") for t in TOKEN_RE.findall(text))
+    return [t for t in tokens
             if t not in STOPWORDS and (len(t) > 2 or t.isdigit())]
 
 
@@ -92,7 +97,8 @@ def build_vectors(articles, summary_weight=0.35):
     for counts in raw:
         vec = {}
         for tok, tf in counts.items():
-            idf = math.log(1.0 + n / df[tok])
+            # Limit the influence of a rare modifier on otherwise similar titles.
+            idf = math.log(1.0 + n / df[tok]) ** IDF_EXPONENT
             vec[tok] = math.log1p(tf) * idf
         norm = math.sqrt(sum(w * w for w in vec.values())) or 1.0
         vectors.append({t: w / norm for t, w in vec.items()})

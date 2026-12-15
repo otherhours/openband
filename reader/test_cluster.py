@@ -66,3 +66,22 @@ class ClusterTests(unittest.TestCase):
         articles = [{"title": "Regional rail strike disrupts travel", "published_ts": day * 86400}
                     for day in (1, 6, 11, 16)]
         self.assertEqual(cluster(articles), [[0, 1], [2, 3]])
+
+    def test_unicode_headlines_match_without_splitting_names_at_accents(self):
+        for title, other in [
+            ("Montréal inaugure une bibliothèque", "Une bibliothèque inaugurée à Montréal"),
+            ("Επαναλειτουργεί η γέφυρα στον Πειραιά", "Πειραιάς σήμερα επαναλειτουργεί η γέφυρα"),
+            ("Музей открыл выставку в Казани", "В Казани открыли выставку в музее"),
+            ("Місто відкриває новий міст", "Новий міст відкриває місто"),
+            ("London’s new river station reopens", "London river station reopens"),
+        ]:
+            with self.subTest(title=title):
+                # Compute document frequencies in a mixed edition.
+                articles = [{"title": headline} for headline in (title, other)]
+                articles += [{"title": f"Background bulletin {i}"} for i in range(40)]
+                self.assertIn([0, 1], cluster(articles))
+
+    def test_distinct_place_names_remain_distinct(self):
+        vectors, _ = build_vectors([{"title": "Gävle’s park"}, {"title": "Gavle park"}])
+        self.assertIn("gävle", vectors[0])
+        self.assertNotIn("gävle", vectors[1])
