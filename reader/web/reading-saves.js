@@ -14,6 +14,7 @@ window.OpenbandSaves = (() => {
   let list;
   let channel;
   let edition;
+  let savedQuery = "";
 
   function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -179,8 +180,8 @@ window.OpenbandSaves = (() => {
         if (mode === "hosted" && !deviceOnly(id)) channel?.postMessage("reader/saved");
         if (list?.isConnected) renderList();
         if (fromList) {
-          const links = [...list.querySelectorAll("article a")];
-          (links.find(link => link.getAttribute("href") === nextFocus) || links[0] || list.querySelector("h1"))?.focus();
+          const links = [...list.querySelectorAll("article:not([hidden]) h2 a")];
+          (links.find(link => link.getAttribute("href") === nextFocus) || links[0] || list.querySelector("input") || list.querySelector("h1"))?.focus();
         }
       } catch (error) {
         failure = error?.name === "QuotaExceededError" ? "This device’s bookmark storage is full." :
@@ -266,13 +267,51 @@ window.OpenbandSaves = (() => {
     updateChanges();
   }
 
+  function savedSearch(section) {
+    const controls = node("div", "", "saved-search");
+    const input = node("input", "", "search");
+    input.type = "search";
+    input.placeholder = "Search saved headlines and outlets";
+    input.setAttribute("aria-label", input.placeholder);
+    input.value = savedQuery;
+    const clear = node("button", "Clear", "btn ghost");
+    clear.type = "button";
+    const count = node("span", "", "result-count");
+    count.setAttribute("role", "status");
+    controls.append(input, clear, count);
+    section.append(controls);
+
+    function filter() {
+      savedQuery = input.value;
+      const query = savedQuery.trim().toLowerCase();
+      clear.hidden = !savedQuery;
+      let matches = 0;
+      for (const row of section.querySelectorAll(".saved-reading-row")) {
+        row.hidden = !row.dataset.search.includes(query);
+        if (!row.hidden) matches++;
+      }
+      count.textContent = !matches ? "No saved items match" :
+        query ? matches + " of " + items.size : items.size + " saved";
+    }
+    input.addEventListener("input", filter);
+    clear.addEventListener("click", () => {
+      input.value = "";
+      filter();
+      input.focus();
+    });
+    return filter;
+  }
+
   function renderList() {
     if (!list) return;
     const heading = node("h1", "Saved", "page-title");
     heading.tabIndex = -1;
     list.replaceChildren(heading);
+    let filter;
+    if (!items.size) savedQuery = "";
     if (mode === "public" && items.size) {
       list.append(node("p", "Stories open as you saved them. Look below each title for changes in the current edition.", "saved-intro"));
+      filter = savedSearch(list);
     }
     if (!items.size) list.append(node("p", "Stories and articles you save will appear here.", "empty"));
     for (const item of items.values()) {
@@ -283,6 +322,7 @@ window.OpenbandSaves = (() => {
       link.href = (item.kind === "article" ? "#read/" : "#story/") + encodeURIComponent(item.id);
       const control = button(item);
       if (mode === "public") {
+        row.dataset.search = [item.title, item.source].join(" ").toLowerCase();
         const {saved} = localRecord(item.id);
         const date = new Date(saved);
         if (Number.isFinite(date.getTime())) {
@@ -308,6 +348,7 @@ window.OpenbandSaves = (() => {
       row.append(meta, title, control);
       list.append(row);
     }
+    filter?.();
     if (mode === "public") updateChanges();
     if (mode === "hosted") {
       const archive = node("a", "Earlier saved articles", "desk-link");

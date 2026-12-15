@@ -1,0 +1,41 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "createdAt": "2026-12-15T03:57:01.687Z",
+        "reason": "Codex review: both Openband surfaces bundle Geist as their shared interface typeface."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "reader/web/openband.css"
+        ],
+        "createdAt": "2026-12-15T03:57:01.704Z",
+        "reason": "Codex review: square lineup rows use an inset marker only for aria-current in both themes."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "web/style.css"
+        ],
+        "createdAt": "2026-12-15T03:57:01.723Z",
+        "reason": "Codex review: the queue marks the current story with aria-current, separately from hover and focus."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "reader/web/styles.css"
+        ],
+        "createdAt": "2026-12-15T03:57:01.740Z",
+        "reason": "Codex review: the card edge encodes the five publisher lean categories."
+      }
+    ]
+  }
+}
