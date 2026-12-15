@@ -389,7 +389,10 @@ body[data-view="watch"] .edition-line {margin-top:32px}
 .saved-shelf {max-width:900px;overflow-wrap:anywhere}
 .saved-intro {max-width:72ch;color:var(--muted);font-size:15px;margin:12px 0 24px}
 .saved-shelf .saved-reading-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 20px;max-width:none;padding-block:20px}
-.saved-shelf .saved-reading-row:first-of-type {border-top:2px solid var(--ink)}
+.saved-search {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding-bottom:16px;border-bottom:2px solid var(--ink)}
+.saved-search input.search {flex:1 1 300px;min-width:0;min-height:44px;font-size:16px}
+.saved-search button {min-height:44px}
+.saved-search .result-count {margin-left:auto;color:var(--muted)}
 .saved-shelf .headline-meta {margin:0;font-weight:650;color:var(--accent)}
 .saved-shelf .headline-meta time {color:var(--muted);font-weight:450}
 .saved-shelf .headline-meta time::before {content:"·";margin-right:7px}

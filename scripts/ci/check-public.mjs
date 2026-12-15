@@ -154,6 +154,15 @@ export async function checkPublic(page, origin, width) {
     assert.deepEqual(await titles(), common);
     await menu('Saved articles');
     await page.getByRole('link', {name: storyTitle, exact: true}).waitFor();
+    const savedSearch = page.getByRole('searchbox', {name:'Search saved headlines and outlets'});
+    await savedSearch.fill('unmatched headline');
+    await page.getByText('No saved items match').waitFor();
+    assert.equal(await page.locator('.saved-reading-row:visible').count(), 0);
+    await checkWidth();
+    await button('Clear').click();
+    assert.ok(await savedSearch.evaluate(input => input === document.activeElement));
+    await savedSearch.fill(' SEMAFOR ');
+    await page.getByRole('link', {name:storyTitle, exact:true}).waitFor();
     // A later edition may revise a headline in place or change the cluster ID.
     // The saved title must always open the snapshot, even if news arrives late.
     current = structuredClone(edition);
@@ -183,6 +192,7 @@ export async function checkPublic(page, origin, width) {
     const changes = page.locator('.saved-changes');
     await changes.getByText('1 headline changed · 1 additional outlet').waitFor();
     assert.ok(await copy.evaluate(node => node === document.activeElement));
+    await savedSearch.fill(storyTitle.toLowerCase());
     await copy.press('Enter');
     await reader.getByRole('heading', {name:storyTitle, exact:true}).waitFor();
     await reader.getByText(/Saved on /).waitFor();
@@ -193,6 +203,8 @@ export async function checkPublic(page, origin, width) {
     await button('Back to saved').click();
     await copy.waitFor();
     assert.ok(await copy.evaluate(node => node === document.activeElement));
+    assert.equal(await savedSearch.inputValue(), storyTitle.toLowerCase());
+    await button('Clear').click();
     updated.id = 'replacement';
     holdNews = new Promise(resolve => { release = resolve; });
     try {
