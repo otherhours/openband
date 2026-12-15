@@ -61,3 +61,8 @@ class ClusterTests(unittest.TestCase):
         articles = [{"title": "Harbor bridge reopens after repairs", "published_ts": day * 86400}
                     for day in (2, 1, 3, 1, 20)]
         self.assertEqual(cluster(articles), [[0, 1, 2, 3], [4]])
+
+    def test_recurring_headlines_do_not_chain_across_weeks(self):
+        articles = [{"title": "Regional rail strike disrupts travel", "published_ts": day * 86400}
+                    for day in (1, 6, 11, 16)]
+        self.assertEqual(cluster(articles), [[0, 1], [2, 3]])

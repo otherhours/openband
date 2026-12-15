@@ -59,3 +59,12 @@ for (const history of [false, true]) {
     }
   });
 }
+
+test('a changed scale or spelled-out number can distinguish a follow-up', () => {
+  for (const [amount, revision] of [['five million', 'eight million'], ['5 million', '5 billion'], ['5', '-5']]) {
+    const headline = value => 'Government approves ' + value + ' dollars in emergency disaster aid';
+    const prior = { id: 'old', title: headline(amount), opened: true };
+    const next = story('new', 'world', 'Two', headline(revision));
+    assert.equal(pickStories([next], { signals: [prior] }, now).length, 1);
+  }
+});

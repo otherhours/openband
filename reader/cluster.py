@@ -167,6 +167,8 @@ def cluster(articles, threshold=SIM_THRESHOLD):
     parent = list(range(len(articles)))
     centroid = [dict(v) for v in vectors]
     size = [1] * len(articles)
+    earliest = [art.get("published_ts") or math.inf for art in articles]
+    latest = [art.get("published_ts") or -math.inf for art in articles]
     jurisdictions = [state_court_jurisdiction(art["title"]) for art in articles]
 
     def find(x):
@@ -183,6 +185,12 @@ def cluster(articles, threshold=SIM_THRESHOLD):
         # that do not name a court, so they cannot bridge conflicting cases.
         if jurisdictions[ri] and jurisdictions[rj] and jurisdictions[ri] != jurisdictions[rj]:
             continue
+        # Adjacent copies can each pass the date check while the complete
+        # chain spans several weeks. Undated entries cannot reset the span.
+        start = min(earliest[ri], earliest[rj])
+        end = max(latest[ri], latest[rj])
+        if end - start > MAX_GAP_DAYS * 86400:
+            continue
         # Average-link guard: the merged groups must still resemble each other.
         if cosine(centroid[ri], centroid[rj]) < threshold * 0.92:
             continue
@@ -190,6 +198,7 @@ def cluster(articles, threshold=SIM_THRESHOLD):
         big, small = (ri, rj) if size[ri] >= size[rj] else (rj, ri)
         parent[small] = big
         jurisdictions[big] = jurisdictions[ri] or jurisdictions[rj]
+        earliest[big], latest[big] = start, end
         centroid[big] = merged
         size[big] = size[ri] + size[rj]
 
