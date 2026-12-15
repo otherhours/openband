@@ -6,8 +6,10 @@ so repeated runs during development don't hammer anyone's servers.
 """
 import concurrent.futures as futures
 import email.utils
+import gzip
 import hashlib
 import html
+import io
 import json
 import os
 import re
@@ -16,6 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+import zlib
 from datetime import datetime, timezone
 
 import sources
@@ -98,19 +101,34 @@ def _cache_path(url):
     return os.path.join(CACHE_DIR, hashlib.sha256(url.encode()).hexdigest() + ".xml")
 
 
+def read_feed(stream, limit=16 * 1024 * 1024):
+    """Read bounded feed bytes, including gzip served to identity requests."""
+    data = stream.read(limit + 1)
+    # Check the signature since cached responses have no HTTP headers.
+    if len(data) <= limit and data.startswith(b"\x1f\x8b"):
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(data), mode="rb") as decoded:
+                data = decoded.read(limit + 1)
+        except (OSError, EOFError, zlib.error) as error:
+            raise ValueError("invalid gzip feed") from error
+    if len(data) > limit:
+        raise ValueError("feed exceeds the size limit")
+    return data
+
+
 def fetch_raw(url, max_age=0):
     """Return feed bytes, reusing a cached copy younger than `max_age` seconds."""
     path = _cache_path(url)
     if max_age and os.path.exists(path) and time.time() - os.path.getmtime(path) < max_age:
         with open(path, "rb") as fh:
-            return fh.read()
+            return read_feed(fh)
     req = urllib.request.Request(url, headers={
         "User-Agent": UA,
         "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
         "Accept-Language": "en-US,en;q=0.9",
     })
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-        data = resp.read()
+        data = read_feed(resp)
     os.makedirs(CACHE_DIR, exist_ok=True)
     with open(path, "wb") as fh:
         fh.write(data)

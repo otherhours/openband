@@ -1,13 +1,16 @@
 import { rankPicks } from './recommendations.js';
 
 const key = value => String(value ?? '').trim().toLowerCase();
+const salientDetails = /[+−-]?\p{N}+(?:[.,]\p{N}+)*%?|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion|percent|no|not|never|cannot|without)\b|n['’]t\b/gu;
 const event = item => {
   const title = key(item.title);
-  return { title, words: new Set(title.match(/[\p{L}\p{N}]{4,}/gu) || []) };
+  // High word overlap can hide a correction, changed tally or reversal.
+  const details = title.match(salientDetails) || [];
+  return { title, details: details.join(' '), words: new Set(title.match(/[\p{L}\p{N}]{4,}/gu) || []) };
 };
 function sameEvent(a, b) {
   if (a.title && a.title === b.title) return true;
-  if (a.words.size < 4 || b.words.size < 4) return false;
+  if (a.details !== b.details || a.words.size < 4 || b.words.size < 4) return false;
   let common = 0;
   for (const word of a.words) if (b.words.has(word)) common++;
   return common / Math.max(a.words.size, b.words.size) >= 0.8;

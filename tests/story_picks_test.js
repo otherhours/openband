@@ -42,3 +42,52 @@ test('recent interests decay and explicit dislikes outweigh saves', () => {
   assert.equal(pickStories(pair, {signals:[{...signal, rating:-1}]}, now)[0].id, 'a');
   assert.equal(pickStories(pair, {signals:[{...signal, updated_at:'2020-01-01'}]}, now)[0].id, 'a');
 });
+
+for (const history of [false, true]) {
+  test('preserves material headline changes and suppresses repeats ' + (history ? 'after reading' : 'within a slate'), () => {
+    const lead = story('1', 'world', 'One', 'Council will raise transit fares by 5 percent');
+    const profile = history ? {signals: [{id: lead.id, title: lead.title, opened: true, updated_at: lead.last_published}]} : {};
+    const pool = history ? [] : [lead];
+    for (const [change, expected] of [
+      ['Council will raise transit fares by 8 percent', true],
+      ['Council will not raise transit fares by 5 percent', true],
+      ['Council will raise transit fares by 5 percent.', false],
+      ['COUNCIL will raise transit fares by 5 percent', false],
+    ]) {
+      const picks = pickStories([...pool, story('2', 'world', 'Two', change)], profile, now);
+      assert.equal(picks.some(item => item.id === '2'), expected, change);
+    }
+  });
+}
+
+test('a changed scale or spelled-out number can distinguish a follow-up', () => {
+  for (const [amount, revision] of [['five million', 'eight million'], ['5 million', '5 billion'], ['5', '-5']]) {
+    const headline = value => 'Government approves ' + value + ' dollars in emergency disaster aid';
+    const prior = { id: 'old', title: headline(amount), opened: true };
+    const next = story('new', 'world', 'Two', headline(revision));
+    assert.equal(pickStories([next], { signals: [prior] }, now).length, 1);
+  }
+});
+
+test('two interest profiles retain changed details without resurfacing punctuation or case variants', () => {
+  const measures = { changes: 0, repeats: 0, topics: 0, publishers: 0 };
+  for (let value = 1; value <= 20; value++) {
+    const subject = value % 2 ? 'Council' : 'Board';
+    const title = subject + ' will raise transit fares by ' + value + ' percent';
+    const topics = ['city', 'city', 'city', 'city', 'science', 'culture', 'markets', 'sports'];
+    const pool = [
+      title.replace(String(value), String(value + 1)), title.replace('will', 'will not'),
+      title + '.', title.toUpperCase(), 'Ocean scientists chart reef', 'Museum acquires rare landscape',
+      'Traders survey oil market', 'Athletes return for training',
+    ].map((headline, j) => story(String(j), topics[j], 'Outlet ' + j, headline));
+    const picks = pickStories(pool, {
+      topics: value % 2 ? ['city'] : ['science'],
+      signals: [{ id: 'old', title, opened: true, updated_at: new Date(now).toISOString() }],
+    }, now);
+    measures.changes += picks.filter(item => ['0', '1'].includes(item.id)).length;
+    measures.repeats += picks.filter(item => ['2', '3'].includes(item.id)).length;
+    measures.topics += new Set(picks.map(item => item.topic)).size;
+    measures.publishers += new Set(picks.map(item => item.title_source)).size;
+  }
+  assert.deepEqual(measures, { changes: 40, repeats: 0, topics: 100, publishers: 120 });
+});

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const output = join(process.cwd(), 'dist');
-for (const file of ['style.css', 'mark.svg', '_headers', '_routes.json']) {
+for (const file of ['style.css', 'mark.svg', '_headers', '_routes.json', 'source-directory.js']) {
   assert.deepEqual(await readFile(join(output, file)), await readFile(join('web', file)), file);
 }
 assert.match(await readFile(join(output, 'index.html'), 'utf8'), /Read a sample edition/);

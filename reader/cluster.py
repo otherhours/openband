@@ -15,9 +15,10 @@ and dependency-free:
 """
 import math
 import re
+import unicodedata
 from collections import defaultdict
 
-TOKEN_RE = re.compile(r"[a-z0-9']+")
+TOKEN_RE = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
 
 STOPWORDS = set("""
 a about above after again against all am an and any are aren't as at be because been
@@ -44,13 +45,36 @@ analysis exclusive breaking heres whats trump's people man woman
 MAX_BLOCK_DF = 0.06
 # Tokens rarer than this many docs can't help either -- they appear in one article.
 MIN_BLOCK_DF = 2
-SIM_THRESHOLD = 0.32
+# Tuned together on dated title pairs. See docs/discovery.md for the split.
+IDF_EXPONENT = 0.8
+SIM_THRESHOLD = 0.36
 MIN_SHARED = 2          # candidate pairs must share at least this many tokens
 MAX_GAP_DAYS = 6.0      # never merge articles this far apart in time
 
+# Only explicit state-court references in headlines are used: a location in a
+# summary, or a state mentioned elsewhere in a headline, may be incidental.
+_STATES = """Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|
+Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|
+Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|
+Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|
+North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|
+South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|West Virginia|Wisconsin|Wyoming""".replace("\n", "")
+_STATE_COURT = re.compile(
+    rf"\b({_STATES})(?:['’]s)?\s+(?:(?:state|supreme|appellate|appeals|high)\s+)*courts?\b",
+    re.IGNORECASE,
+)
+
+
+def state_court_jurisdiction(title):
+    """Return the jurisdiction only when the headline identifies exactly one."""
+    states = {match.group(1).lower() for match in _STATE_COURT.finditer(title)}
+    return next(iter(states)) if len(states) == 1 else None
+
 
 def tokenize(text):
-    return [t for t in TOKEN_RE.findall(text.lower())
+    text = unicodedata.normalize("NFKC", text).casefold().replace("’", "'").replace("‘", "'")
+    tokens = (t.removesuffix("'s") for t in TOKEN_RE.findall(text))
+    return [t for t in tokens
             if t not in STOPWORDS and (len(t) > 2 or t.isdigit())]
 
 
@@ -73,8 +97,9 @@ def build_vectors(articles, summary_weight=0.35):
     for counts in raw:
         vec = {}
         for tok, tf in counts.items():
-            idf = math.log(1.0 + n / df[tok])
-            vec[tok] = (1.0 + math.log(tf)) * idf
+            # Limit the influence of a rare modifier on otherwise similar titles.
+            idf = math.log(1.0 + n / df[tok]) ** IDF_EXPONENT
+            vec[tok] = math.log1p(tf) * idf
         norm = math.sqrt(sum(w * w for w in vec.values())) or 1.0
         vectors.append({t: w / norm for t, w in vec.items()})
     return vectors, df
@@ -101,6 +126,18 @@ def candidate_pairs(articles, vectors, df):
         for a_idx in range(len(docs)):
             for b_idx in range(a_idx + 1, len(docs)):
                 shared[(docs[a_idx], docs[b_idx])] += 1
+
+    # Common wording can exhaust the frequency cutoff in small editions.
+    # Link adjacent copies only, retaining time and similarity checks below.
+    previous = {}
+    for i in sorted(range(n), key=lambda k: articles[k].get("published_ts") or 0):
+        title = " ".join(articles[i]["title"].casefold().split())
+        if len(set(tokenize(title))) < MIN_SHARED:
+            continue
+        if title in previous:
+            pair = tuple(sorted((previous[title], i)))
+            shared[pair] = max(shared[pair], MIN_SHARED)
+        previous[title] = i
 
     pairs = []
     for (i, j), count in shared.items():
@@ -136,6 +173,9 @@ def cluster(articles, threshold=SIM_THRESHOLD):
     parent = list(range(len(articles)))
     centroid = [dict(v) for v in vectors]
     size = [1] * len(articles)
+    earliest = [art.get("published_ts") or math.inf for art in articles]
+    latest = [art.get("published_ts") or -math.inf for art in articles]
+    jurisdictions = [state_court_jurisdiction(art["title"]) for art in articles]
 
     def find(x):
         while parent[x] != x:
@@ -147,12 +187,24 @@ def cluster(articles, threshold=SIM_THRESHOLD):
         ri, rj = find(i), find(j)
         if ri == rj:
             continue
+        # Carry the known jurisdiction through merges, including via articles
+        # that do not name a court, so they cannot bridge conflicting cases.
+        if jurisdictions[ri] and jurisdictions[rj] and jurisdictions[ri] != jurisdictions[rj]:
+            continue
+        # Adjacent copies can each pass the date check while the complete
+        # chain spans several weeks. Undated entries cannot reset the span.
+        start = min(earliest[ri], earliest[rj])
+        end = max(latest[ri], latest[rj])
+        if end - start > MAX_GAP_DAYS * 86400:
+            continue
         # Average-link guard: the merged groups must still resemble each other.
         if cosine(centroid[ri], centroid[rj]) < threshold * 0.92:
             continue
         merged = _merge_centroids(centroid[ri], centroid[rj], size[ri], size[rj])
         big, small = (ri, rj) if size[ri] >= size[rj] else (rj, ri)
         parent[small] = big
+        jurisdictions[big] = jurisdictions[ri] or jurisdictions[rj]
+        earliest[big], latest[big] = start, end
         centroid[big] = merged
         size[big] = size[ri] + size[rj]
 

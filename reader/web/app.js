@@ -693,6 +693,18 @@ function coverageEvidence(story, pools) {
   return el("p", "coverage-evidence", evidence || "Responding-outlet counts are unavailable for this story.");
 }
 
+const publicationFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC",
+});
+
+function publicationTime(article) {
+  const stamp = Date.parse(article.published);
+  if (!Number.isFinite(stamp)) return el("span", "publication-time", "Time unavailable");
+  const time = el("time", "publication-time", publicationFormat.format(stamp) + " UTC");
+  time.dateTime = new Date(stamp).toISOString();
+  return time;
+}
+
 function headlineGroup(group, label, storyId) {
   const box = el("section", "headline-group");
   const count = group.outlets.length;
@@ -715,6 +727,7 @@ function headlineGroup(group, label, storyId) {
       sources.appendChild(el("span", null, article.source));
     }
   }
+  if (local && count === 1) sources.append(publicationTime(group.article));
   box.appendChild(sources);
   return box;
 }
@@ -880,11 +893,13 @@ async function openDeepRead(id) {
   readerReady(heading);
 }
 
-async function openStory(id, compare, articleId) {
+async function openStory(id, compare, articleId, snapshot) {
   const revision = ++readerRevision;
-  const story = await Data.story(id) || await window.OpenbandSaves.story(id);
+  const current = !snapshot && await Data.story(id);
+  const story = current || await window.OpenbandSaves.story(id);
   if (revision !== readerRevision) return;
-  if (!story || !Array.isArray(story.articles)) return showReadingError("This story is no longer in the edition.");
+  if (!story || !Array.isArray(story.articles)) return showReadingError(snapshot
+    ? "This saved copy isn’t in this browser." : "This story is no longer in the edition.");
   const encodedId = encodeURIComponent(id);
   const count = story.outlet_count;
   const outlets = count + (count === 1 ? " outlet" : " outlets");
@@ -892,10 +907,12 @@ async function openStory(id, compare, articleId) {
     local.signal(story, compare ? {compared: true} : {opened: true});
     const selected = story.articles.find(article => article.id === articleId) ||
       story.articles.find(article => article.title === story.title) || story.articles[0];
-    const heading = readerHeader("compare", selected.title, "Coverage from " + outlets);
+    const savedDate = !current && readerDate(new Date(local.get("save:" + id)?.saved));
+    const heading = readerHeader("compare", selected.title, savedDate
+      ? "Saved on " + savedDate + " · " + outlets : "Coverage from " + outlets);
     document.getElementById("reader-tools").appendChild(window.OpenbandSaves.button(story));
     const coverage = el("div", "reader-comparison");
-    appendCoverage(coverage, story, selected, heading);
+    appendCoverage(coverage, story, selected, heading, current ? Data.bundle.sources : null);
 
     coverage.append(local.feedback(story));
     document.getElementById("reader-content").appendChild(coverage);
@@ -924,7 +941,30 @@ async function openStory(id, compare, articleId) {
   readerReady(heading);
 }
 
-function appendCoverage(body, story, selected, heading) {
+function listedOwners(story, sources) {
+  const details = el("details", "comparison-detail listed-owners");
+  details.append(el("summary", null, "Who owns these outlets?"));
+  const groups = window.OpenbandCoverage.ownerGroups(story, sources);
+  const note = groups
+    ? "These listings come from Openband’s source directory. Ownership can change, and outlets may share reporting across companies."
+    : "Only the owner counts recorded with this story are available. They don’t identify which outlet belongs to each owner.";
+  details.append(el("p", null, note));
+  const list = el("dl");
+  for (const [name, count] of story.owners) {
+    const row = el("div");
+    row.append(el("dt", null, name || "Unknown owner"),
+      el("dd", null, groups ? groups.get(name).join(" · ") : count + (count === 1 ? " outlet" : " outlets")));
+    list.append(row);
+  }
+  if (!story.owners.length) return el("p", "story-meta", "No ownership data available.");
+  details.append(list);
+  const link = el("a", null, "Explore the current source directory");
+  link.href = "#sources";
+  details.append(link);
+  return details;
+}
+
+function appendCoverage(body, story, selected, heading, sources) {
   body.appendChild(headlineComparison(story, selected, heading));
   if (local) {
     body.append(coverageFacts(story), distribution(story));
@@ -936,10 +976,18 @@ function appendCoverage(body, story, selected, heading) {
   }
 
   const coverage = el("details", "comparison-detail");
-  coverage.appendChild(el("summary", null, "All " + story.outlet_count + " outlets"));
+  coverage.appendChild(el("summary", null, local
+    ? "Coverage timeline · " + story.outlet_count + (story.outlet_count === 1 ? " outlet" : " outlets")
+    : "All " + story.outlet_count + " outlets"));
+  if (local) {
+    coverage.classList.add("coverage-timeline");
+    coverage.append(el("p", "story-meta", "One headline per outlet, ordered by feed publication time. Times may reflect updates. The earliest entry here may not be the original report."));
+  }
   body.appendChild(coverage);
-  for (const article of story.articles) {
+  const ordered = local ? window.OpenbandCoverage.chronology(story.articles) : story.articles;
+  for (const article of ordered) {
     const row = el("div", "outlet-row");
+    if (local) row.append(publicationTime(article));
     const tag = el("span", "outlet-tag");
     const swatch = el("i");
     swatch.style.background = `var(--${article.lean_slug})`;
@@ -958,10 +1006,14 @@ function appendCoverage(body, story, selected, heading) {
     }
     link.addEventListener("click", () => recordRead(article));
     row.appendChild(link);
-    row.appendChild(el("span", "when", ago(article.published)));
+    if (!local) row.appendChild(el("span", "when", ago(article.published)));
     coverage.appendChild(row);
   }
 
+  if (local) {
+    body.append(listedOwners(story, sources));
+    return;
+  }
   const ownership = el("details", "comparison-detail");
   ownership.appendChild(el("summary", null, "Who owns this coverage"));
   body.appendChild(ownership);
@@ -969,8 +1021,7 @@ function appendCoverage(body, story, selected, heading) {
   const solo = story.owners.length - shared.length;
   if (!shared.length) {
     ownership.appendChild(el("p", "story-meta",
-      `No parent company owns more than one of the ${story.outlet_count} outlets here — ` +
-      `this story's coverage is ownership-diverse.`));
+      "No shared parent company appears in the available ownership records."));
   } else {
     const table = el("table", "owners");
     const widest = shared[0][1];
@@ -988,7 +1039,7 @@ function appendCoverage(body, story, selected, heading) {
     ownership.appendChild(table);
     if (solo) {
       ownership.appendChild(el("p", "story-meta",
-        `Plus ${solo} outlet${solo === 1 ? "" : "s"} with no shared parent company.`));
+        `Plus ${solo} outlet${solo === 1 ? "" : "s"} with no shared parent company listed.`));
     }
   }
 
@@ -1022,10 +1073,12 @@ function coverageFacts(story) {
   }
   const largest = story.owners.slice().sort((a, b) => b[1] - a[1])[0];
   if (largest) add("Ownership", largest[1] > 1 ?
-    largest[0] + " owns " + largest[1] + " of the " + story.outlet_count + " outlets." :
+    largest[0] + " is listed for " + largest[1] + " of the " + story.outlet_count + " outlets." :
     "No listed parent company owns multiple outlets here.");
   const reach = window.OpenbandCoverage.blindspotEvidence(story, story.camp_pools);
   if (reach) add(story.blindspot ? "Less coverage on the " + story.blindspot : "Coverage by side", reach);
+  if (story.outlet_count > 1) add("Check the sources",
+    "Different headlines or owners can still point to the same reporting. Compare the bylines and look for a shared wire service or original source.");
   return facts;
 }
 
@@ -1260,13 +1313,25 @@ async function renderSources() {
   const view = $("#view");
   view.textContent = "";
   view.appendChild(loading("Loading sources…"));
+  const epoch = state.epoch;
   const payload = await Data.sources();
-  if (state.view !== "sources") return;
+  if (state.epoch !== epoch || state.view !== "sources") return;
   state.sources = payload;
   state.meta = payload.meta;
   updateChrome();
   view.textContent = "";
 
+  if (local) {
+    const {sourceDirectory} = await import("/source-directory.js");
+    if (state.epoch !== epoch) return;
+    sourceDirectory(view, payload, LABEL, el);
+    if (document.activeElement === view) {
+      const title = view.querySelector("h1");
+      title.tabIndex = -1;
+      title.focus({preventScroll:true});
+    }
+    return;
+  }
   const meta = payload.meta;
   const stats = el("div", "stat-row");
   const addStat = (value, label) => {
@@ -1565,6 +1630,7 @@ async function loadNews() {
     state.meta = Data.bundle.meta;
     followupCatalog = null;
     updateChrome();
+    window.OpenbandSaves.setEdition(Data.bundle);
   } catch {
     $("#freshness").textContent = previous ? "Couldn’t update. Showing the last loaded edition." : "News unavailable";
     if (previous) $(".tools").open = true;
@@ -1661,7 +1727,15 @@ function show(view) {
     root.replaceChildren(container);
     window.OpenbandSaves.mount(container);
   }
-  else if (view === "sources") renderSources().catch(() => { if (state.view === "sources") root.replaceChildren(el("p", "empty", "The source list is still loading. Try again shortly.")); });
+  else if (view === "sources") {
+    const epoch = state.epoch;
+    renderSources().catch(() => {
+      if (state.epoch !== epoch) return;
+      const retry = el("button", "choice", "Reload sources");
+      retry.onclick = () => location.reload();
+      root.replaceChildren(el("p", "empty", "Couldn’t open the source directory."), retry);
+    });
+  }
   else if (view === "bias") renderBias();
   else renderAbout();
 }
@@ -1695,6 +1769,7 @@ function navigate(view) {
 }
 
 const readingSections = new Set(["#story", "#compare", "#read"]);
+if (local) readingSections.add("#snapshot");
 
 function readingRoute(fragment) {
   if (typeof fragment !== "string" || !fragment.startsWith("#")) return null;
@@ -1798,9 +1873,10 @@ function route() {
   const reading = readingRoute(location.hash);
   enterVisit();
   if (reading) {
-    const section = visit.entry.section || (reading.kind === "read" ? "reads" : "stories");
+    const snapshot = reading.kind === "snapshot";
+    const section = visit.entry.section || (snapshot ? "saved" : reading.kind === "read" ? "reads" : "stories");
     if (state.rendered !== section) show(section);
-    if (local && !Data.bundle && !local.get("save:" + reading.id)) {
+    if (local && !snapshot && !Data.bundle && !local.get("save:" + reading.id)) {
       readerRevision++;
       main.hidden = false;
       page.hidden = true;
@@ -1813,12 +1889,12 @@ function route() {
     page.setAttribute("aria-busy", "true");
     $(".skip-link").setAttribute("href", "#story-page");
     const parent = readingRoute(visit.entry.parent);
-    const label = parent ? {story: "story", read: "article", compare: "comparison"}[parent.kind] : destinations[section] || "lineup";
+    const label = parent ? {story: "story", read: "article", compare: "comparison", snapshot: "saved copy"}[parent.kind] : destinations[section] || "lineup";
     ($("#reader-back [data-reader-back-label]") || $("#reader-back")).textContent = "Back to " + label;
     $("#reader-tools").replaceChildren();
     $("#reader-content").replaceChildren(loading("Opening story…"));
     window.scrollTo(0, 0);
-    const pending = reading.kind === "read" ? openDeepRead(reading.id) : openStory(reading.id, reading.kind === "compare", reading.article);
+    const pending = reading.kind === "read" ? openDeepRead(reading.id) : openStory(reading.id, reading.kind === "compare", reading.article, snapshot);
     const revision = readerRevision;
     pending.catch(() => {
       if (revision === readerRevision) showReadingError("The reader couldn’t load this story.", true);

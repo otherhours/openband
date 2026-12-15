@@ -58,6 +58,12 @@ export async function checkPublic(page, origin, width) {
     await button('Highlight different words').click();
     await page.locator('.headline-comparison mark').first().waitFor();
     await page.locator('.coverage-facts').getByText('United States').waitFor();
+    await page.getByText("Check the sources", {exact:true}).waitFor();
+    await page.locator(".coverage-timeline summary").press("Enter");
+    const times = page.locator(".coverage-timeline time");
+    await times.first().waitFor();
+    assert.equal(await times.count(), 2);
+    assert.match(await times.first().innerText(), /UTC$/);
     await checkWidth();
     await button('Back to lineup').click();
     await button('Save story').click();
@@ -148,8 +154,95 @@ export async function checkPublic(page, origin, width) {
     assert.deepEqual(await titles(), common);
     await menu('Saved articles');
     await page.getByRole('link', {name: storyTitle, exact: true}).waitFor();
-    // A pending or unavailable news edition must not block independent sections.
+    // A later edition may revise a headline in place or change the cluster ID.
+    // The saved title must always open the snapshot, even if news arrives late.
+    current = structuredClone(edition);
+    current.meta.generated = new Date(Date.now() + 60000).toISOString();
+    const updated = current.stories.find(item => item.title === storyTitle);
+    updated.title = updated.articles[0].title = storyTitle + ' — new details';
+    updated.articles.push({...updated.articles[1], source_id:'coast', source:'North Coast Review',
+      url:'https://example.org/coast/123', id:'c123', title:'A closer look at the announcement'});
+    updated.article_count = updated.outlet_count = 3;
+    updated.bar.left = 2;
+    updated.owners = [['Riverside Media', 2], ['Semafor', 1]];
+    current.sources[1].owner = 'Riverside Media';
+    current.sources[0].feeds = 2;
+    current.sources.push({...current.sources[1], id:'coast', name:'North Coast Review'},
+      {...current.sources[0], id:'missing', name:'West Journal', owner:'West Media', feeds:1, feeds_ok:0, article_count:0});
     let release;
+    holdNews = new Promise(resolve => { release = resolve; });
+    const copy = page.getByRole('link', {name:storyTitle, exact:true});
+    try {
+      await page.reload({waitUntil:'domcontentloaded'});
+      await copy.focus();
+      assert.equal(await page.locator('.saved-changes').count(), 0);
+    } finally {
+      release();
+      holdNews = undefined;
+    }
+    const changes = page.locator('.saved-changes');
+    await changes.getByText('1 headline changed · 1 additional outlet').waitFor();
+    assert.ok(await copy.evaluate(node => node === document.activeElement));
+    await copy.press('Enter');
+    await reader.getByRole('heading', {name:storyTitle, exact:true}).waitFor();
+    await reader.getByText(/Saved on /).waitFor();
+    const owners = reader.locator('.listed-owners');
+    await owners.locator('summary').click();
+    await owners.getByText('Riverside Journal', {exact:true}).waitFor();
+    assert.equal(await owners.getByText('Riverside Media').count(), 0);
+    await button('Back to saved').click();
+    await copy.waitFor();
+    assert.ok(await copy.evaluate(node => node === document.activeElement));
+    updated.id = 'replacement';
+    holdNews = new Promise(resolve => { release = resolve; });
+    try {
+      await page.locator('.tools summary').click();
+      await button('Reload edition').click();
+      await changes.locator('summary').focus();
+    } finally {
+      release();
+      holdNews = undefined;
+    }
+    await page.locator('.saved-changes a[href="#compare/replacement"]').waitFor({state:'attached'});
+    assert.ok(await changes.locator('summary').evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Enter');
+    await changes.getByText(updated.title, {exact:true}).waitFor();
+    await changes.getByText('North Coast Review', {exact:true}).waitFor();
+    await checkWidth();
+    await page.screenshot({path:'reading-checks/public-changes-' + width + '.png', fullPage:true});
+    const live = changes.getByRole('link', {name:'Compare current coverage'});
+    await live.press('Enter');
+    await reader.getByRole('heading', {name:updated.title, exact:true}).waitFor();
+    await owners.locator('summary').click();
+    await owners.getByText('Riverside Journal · North Coast Review').waitFor();
+    await checkWidth();
+    await button('Back to saved').click();
+    await live.waitFor();
+    assert.ok(await live.evaluate(node => node === document.activeElement));
+    await menu('Sources');
+    const directory = page.locator('.source-directory');
+    await directory.getByText('3 of 4', {exact:true}).waitFor();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await button('Feed gaps (2)').click();
+    assert.ok(await directory.locator('.choice').evaluateAll(controls => controls.every(control => {
+      const label = getComputedStyle(control);
+      return label.transitionDuration === '0s' && label.color === getComputedStyle(control.querySelector('span')).color;
+    })));
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await directory.getByText('Feed unavailable').waitFor();
+    await directory.getByText('1 of 2 feeds working').waitFor();
+    assert.equal(await directory.locator('.source-row').count(), 2);
+    await button('Shared owners (2)').click();
+    const search = directory.getByRole('searchbox');
+    await search.fill('riverside media');
+    assert.deepEqual(await directory.locator('h2').allTextContents(), ['North Coast Review', 'Riverside Journal']);
+    await checkWidth();
+    await search.fill('no such publisher');
+    await button('Show all outlets').click();
+    assert.ok(await search.evaluate(node => node === document.activeElement));
+    assert.equal(await directory.locator('.source-row').count(), 4);
+    current = edition;
+    // A pending or unavailable news edition must not block independent sections.
     holdNews = new Promise(resolve => { release = resolve; });
     failNews = true;
     failWatch = true;
@@ -210,7 +303,9 @@ export async function checkPublic(page, origin, width) {
     await button('Export data').click();
     const backup = await readFile(await (await exporting).path());
     const exported = JSON.parse(backup);
-    assert.ok(exported.records.some(([key]) => key.startsWith('save:')));
+    const storedStory = exported.records.find(([key]) => key.startsWith('save:'))[1].item;
+    assert.equal(storedStory.title, storyTitle);
+    assert.equal(storedStory.articles.length, 2);
     assert.ok(exported.records.some(([key]) => key.startsWith('signal:')));
     await page.getByRole('checkbox').uncheck();
     await picks.click();

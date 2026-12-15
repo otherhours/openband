@@ -13,6 +13,7 @@ window.OpenbandSaves = (() => {
   let loading;
   let list;
   let channel;
+  let edition;
 
   function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -114,7 +115,7 @@ window.OpenbandSaves = (() => {
     const kind = control.dataset.kind;
     const marked = items.has(id);
     control.disabled = pending.has(id);
-    control.textContent = marked ? "Saved" : "Save";
+    control.textContent = marked ? (control.dataset.remove ? "Remove" : "Saved") : "Save";
     control.setAttribute("aria-pressed", String(marked));
     const label = (marked ? "Remove saved " : "Save ") + kind;
     control.setAttribute("aria-label", label);
@@ -201,11 +202,78 @@ window.OpenbandSaves = (() => {
     return control;
   }
 
+  function changesPanel({story, matches, revisions, additions}) {
+    const details = node("details", "", "saved-changes");
+    const counts = [];
+    if (revisions.length) counts.push(revisions.length + (revisions.length === 1 ? " headline changed" : " headlines changed"));
+    if (additions.length) counts.push(additions.length + (additions.length === 1 ? " additional outlet" : " additional outlets"));
+    details.append(node("summary", counts.join(" · ")));
+    const content = node("div", "", "saved-delta");
+    for (const {before, after} of revisions) {
+      const comparison = node("section");
+      comparison.append(node("h3", after.source));
+      const pair = node("dl");
+      for (const [label, article] of [["When saved", before], ["Current edition", after]]) {
+        const column = node("div");
+        column.append(node("dt", label), node("dd", article.title));
+        pair.append(column);
+      }
+      comparison.append(pair);
+      content.append(comparison);
+    }
+    if (additions.length) {
+      const outlets = node("section");
+      outlets.append(node("h3", "Also covering this story"));
+      for (const article of additions) {
+        const item = node("p", "", "saved-addition");
+        item.append(node("strong", article.source), " · " + article.title);
+        outlets.append(item);
+      }
+      content.append(outlets);
+    }
+    const link = node("a", "Compare current coverage");
+    link.href = "#compare/" + encodeURIComponent(story.id);
+    content.append(node("p", "Matched " + matches + " publisher links in both versions. Feed changes can affect which outlets appear.", "saved-evidence"), link);
+    details.append(content);
+    return details;
+  }
+
+  // A slow edition must never delay local reading or replace a focused title.
+  function updateChanges() {
+    if (!edition || !list?.isConnected) return;
+    const changesFor = window.OpenbandCoverage.savedChanges(edition);
+    for (const row of list.querySelectorAll("[data-saved-story]")) {
+      const record = localRecord(row.dataset.savedStory);
+      const changes = record && changesFor(record);
+      const previous = row.querySelector(".saved-changes");
+      const focused = previous?.contains(document.activeElement) && document.activeElement;
+      const panel = changes && changesPanel(changes);
+      if (panel) {
+        panel.open = previous?.open || false;
+        row.append(panel);
+      }
+      previous?.remove();
+      if (focused) {
+        const next = panel?.querySelector(focused.matches("a") ? "a" : "summary");
+        (next || row.querySelector("h2 a")).focus({preventScroll:true});
+      }
+    }
+  }
+
+  function setEdition(bundle) {
+    if (mode !== "public") return;
+    edition = bundle;
+    updateChanges();
+  }
+
   function renderList() {
     if (!list) return;
     const heading = node("h1", "Saved", "page-title");
     heading.tabIndex = -1;
     list.replaceChildren(heading);
+    if (mode === "public" && items.size) {
+      list.append(node("p", "Stories open as you saved them. Look below each title for changes in the current edition.", "saved-intro"));
+    }
     if (!items.size) list.append(node("p", "Stories and articles you save will appear here.", "empty"));
     for (const item of items.values()) {
       const row = node("article", "", "story-line saved-reading-row");
@@ -213,6 +281,22 @@ window.OpenbandSaves = (() => {
       const title = node("h2");
       const link = node("a", item.title);
       link.href = (item.kind === "article" ? "#read/" : "#story/") + encodeURIComponent(item.id);
+      const control = button(item);
+      if (mode === "public") {
+        const {saved} = localRecord(item.id);
+        const date = new Date(saved);
+        if (Number.isFinite(date.getTime())) {
+          const stamp = node("time", "Saved " + date.toLocaleDateString("en-US", {month:"short", day:"numeric", year:"numeric"}));
+          stamp.dateTime = date.toISOString();
+          meta.append(stamp);
+        }
+        control.dataset.remove = "true";
+        updateButton(control);
+        if (item.kind === "story") {
+          row.dataset.savedStory = item.id;
+          link.href = "#snapshot/" + encodeURIComponent(item.id);
+        }
+      }
       if (mode === "public" && item.kind === "article") {
         const article = localRecord(item.id).item;
         link.href = article.url;
@@ -221,9 +305,10 @@ window.OpenbandSaves = (() => {
         link.addEventListener("click", () => window.OpenbandLocal.signal(article, {opened: true}));
       }
       title.append(link);
-      row.append(meta, title, button(item));
+      row.append(meta, title, control);
       list.append(row);
     }
+    if (mode === "public") updateChanges();
     if (mode === "hosted") {
       const archive = node("a", "Earlier saved articles", "desk-link");
       archive.href = "/app?page=saved";
@@ -233,6 +318,7 @@ window.OpenbandSaves = (() => {
 
   async function mount(root) {
     const section = node("section");
+    if (mode === "public") section.className = "saved-shelf";
     list = section;
     root.replaceChildren(section);
     if (ready) renderList();
@@ -259,5 +345,5 @@ window.OpenbandSaves = (() => {
     return response.json();
   }
 
-  return { init, button, mount, story };
+  return { init, button, mount, story, setEdition };
 })();

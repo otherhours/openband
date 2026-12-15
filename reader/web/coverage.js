@@ -98,11 +98,84 @@ window.OpenbandCoverage = (() => {
     if (same === count) return "All " + count + " outlets in this edition used the same headline.";
     if (same >= 3) return same + " of the " + count + " outlets used the same headline.";
     if (owned > 1 && owner && owned / count >= 0.3) {
-      return owner + " owns " + owned + " of the " + count + " outlets covering this story.";
+      return owner + " is listed as owner of " + owned + " of the " + count + " outlets covering this story.";
     }
     if (countries > 1) return "Coverage spans " + countries + " countries and " + headlines.size + " distinct headlines.";
     return headlines.size + " distinct headlines across " + count + " outlets.";
   }
 
-  return {compare, distinctWords, blindspotEvidence, coverageBrief};
+  // Owner counts travel with a saved story, but the source directory does
+  // not. Never attach a newer directory to an earlier bookmark.
+  function ownerGroups(story, sources) {
+    if (!sources) return null;
+    const registry = new Map(sources.map(source => [source.id, source.owner]));
+    if (registry.size !== sources.length) return null;
+    const groups = new Map();
+    for (const article of story.articles) {
+      const owner = registry.get(article.source_id);
+      if (!owner?.trim()) return null;
+      if (!groups.has(owner)) groups.set(owner, []);
+      groups.get(owner).push(article.source);
+    }
+    if (groups.size !== story.owners.length ||
+        story.owners.some(([name, count]) => groups.get(name)?.length !== count)) return null;
+    return groups;
+  }
+
+  function chronology(articles) {
+    const stamp = article => {
+      const value = Date.parse(article.published);
+      return Number.isFinite(value) ? value : Infinity;
+    };
+    // Preserve edition order for ties and keep undated reports at the end.
+    return [...articles].sort((a, b) => stamp(a) - stamp(b));
+  }
+
+  // Build once for a visit to Saved. A story ID is derived from one member
+  // and can change or be reused as feeds rotate. Match retained reports only.
+  function savedChanges(edition) {
+    const generated = Date.parse(edition.meta.generated);
+    const reports = new Map();
+    const ids = new Set();
+    const ambiguous = new Set();
+    for (const story of edition.stories) {
+      if (ids.has(story.id)) ambiguous.add(story.id);
+      ids.add(story.id);
+      const sources = new Set();
+      for (const article of story.articles) {
+        if (!article.source_id || sources.has(article.source_id)) ambiguous.add(story.id);
+        sources.add(article.source_id);
+        reports.set(article.id, reports.has(article.id) ? null : {article, story});
+      }
+    }
+
+    return ({item, saved}) => {
+      if (!item.articles || !(generated > saved)) return null;
+      const sources = new Set();
+      const urls = new Set();
+      const revisions = [];
+      let story;
+      for (const before of item.articles) {
+        if (!before.source_id || sources.has(before.source_id)) return null;
+        sources.add(before.source_id);
+        const match = reports.get(before.id);
+        if (match === undefined) continue;
+        // Abstain on conflicting IDs, reused URLs or a split across groups.
+        if (!match || ambiguous.has(match.story.id) || (story && story !== match.story)) return null;
+        const after = match.article;
+        if (before.source_id !== after.source_id || before.url !== after.url) return null;
+        // Same six-day window as the news grouper when both dates are known.
+        if (Math.abs(Date.parse(before.published) - Date.parse(after.published)) > 6 * 86400000) return null;
+        story = match.story;
+        urls.add(before.url);
+        if (wording(before.title) !== wording(after.title)) revisions.push({before, after});
+      }
+      if (urls.size < 2) return null;
+      const additions = story.articles.filter(article => !sources.has(article.source_id));
+      if (!revisions.length && !additions.length) return null;
+      return {story, matches: urls.size, revisions, additions};
+    };
+  }
+
+  return {ownerGroups, chronology, compare, distinctWords, blindspotEvidence, coverageBrief, savedChanges};
 })();

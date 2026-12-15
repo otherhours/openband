@@ -26,10 +26,7 @@ PUBLICATIONS = [
 def download(url):
     request = Request(url, headers={"User-Agent": feeds.UA, "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"})
     with urlopen(request, timeout=15) as response:
-        data = response.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise ValueError("feed exceeds the size limit")
-    return data
+        return feeds.read_feed(response, MAX_BYTES)
 
 
 def gather(cache=CACHE, fetch=download, log=print):
