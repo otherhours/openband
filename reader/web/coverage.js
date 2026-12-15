@@ -98,10 +98,28 @@ window.OpenbandCoverage = (() => {
     if (same === count) return "All " + count + " outlets in this edition used the same headline.";
     if (same >= 3) return same + " of the " + count + " outlets used the same headline.";
     if (owned > 1 && owner && owned / count >= 0.3) {
-      return owner + " owns " + owned + " of the " + count + " outlets covering this story.";
+      return owner + " is listed as owner of " + owned + " of the " + count + " outlets covering this story.";
     }
     if (countries > 1) return "Coverage spans " + countries + " countries and " + headlines.size + " distinct headlines.";
     return headlines.size + " distinct headlines across " + count + " outlets.";
+  }
+
+  // Owner counts travel with a saved story, but the source directory does
+  // not. Never attach a newer directory to an earlier bookmark.
+  function ownerGroups(story, sources) {
+    if (!sources) return null;
+    const registry = new Map(sources.map(source => [source.id, source.owner]));
+    if (registry.size !== sources.length) return null;
+    const groups = new Map();
+    for (const article of story.articles) {
+      const owner = registry.get(article.source_id);
+      if (!owner?.trim()) return null;
+      if (!groups.has(owner)) groups.set(owner, []);
+      groups.get(owner).push(article.source);
+    }
+    if (groups.size !== story.owners.length ||
+        story.owners.some(([name, count]) => groups.get(name)?.length !== count)) return null;
+    return groups;
   }
 
   function chronology(articles) {
@@ -159,5 +177,5 @@ window.OpenbandCoverage = (() => {
     };
   }
 
-  return {chronology, compare, distinctWords, blindspotEvidence, coverageBrief, savedChanges};
+  return {ownerGroups, chronology, compare, distinctWords, blindspotEvidence, coverageBrief, savedChanges};
 })();

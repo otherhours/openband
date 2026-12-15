@@ -895,8 +895,8 @@ async function openDeepRead(id) {
 
 async function openStory(id, compare, articleId, snapshot) {
   const revision = ++readerRevision;
-  const story = snapshot ? await window.OpenbandSaves.story(id)
-    : await Data.story(id) || await window.OpenbandSaves.story(id);
+  const current = !snapshot && await Data.story(id);
+  const story = current || await window.OpenbandSaves.story(id);
   if (revision !== readerRevision) return;
   if (!story || !Array.isArray(story.articles)) return showReadingError(snapshot
     ? "This saved copy isn’t in this browser." : "This story is no longer in the edition.");
@@ -907,12 +907,12 @@ async function openStory(id, compare, articleId, snapshot) {
     local.signal(story, compare ? {compared: true} : {opened: true});
     const selected = story.articles.find(article => article.id === articleId) ||
       story.articles.find(article => article.title === story.title) || story.articles[0];
-    const savedDate = snapshot && readerDate(new Date(local.get("save:" + id)?.saved));
+    const savedDate = !current && readerDate(new Date(local.get("save:" + id)?.saved));
     const heading = readerHeader("compare", selected.title, savedDate
       ? "Saved on " + savedDate + " · " + outlets : "Coverage from " + outlets);
     document.getElementById("reader-tools").appendChild(window.OpenbandSaves.button(story));
     const coverage = el("div", "reader-comparison");
-    appendCoverage(coverage, story, selected, heading);
+    appendCoverage(coverage, story, selected, heading, current ? Data.bundle.sources : null);
 
     coverage.append(local.feedback(story));
     document.getElementById("reader-content").appendChild(coverage);
@@ -941,7 +941,30 @@ async function openStory(id, compare, articleId, snapshot) {
   readerReady(heading);
 }
 
-function appendCoverage(body, story, selected, heading) {
+function listedOwners(story, sources) {
+  const details = el("details", "comparison-detail listed-owners");
+  details.append(el("summary", null, "Who owns these outlets?"));
+  const groups = window.OpenbandCoverage.ownerGroups(story, sources);
+  const note = groups
+    ? "These listings come from Openband’s source directory. Ownership can change, and outlets may share reporting across companies."
+    : "Only the owner counts recorded with this story are available. They don’t identify which outlet belongs to each owner.";
+  details.append(el("p", null, note));
+  const list = el("dl");
+  for (const [name, count] of story.owners) {
+    const row = el("div");
+    row.append(el("dt", null, name || "Unknown owner"),
+      el("dd", null, groups ? groups.get(name).join(" · ") : count + (count === 1 ? " outlet" : " outlets")));
+    list.append(row);
+  }
+  if (!story.owners.length) return el("p", "story-meta", "No ownership data available.");
+  details.append(list);
+  const link = el("a", null, "Explore the current source directory");
+  link.href = "#sources";
+  details.append(link);
+  return details;
+}
+
+function appendCoverage(body, story, selected, heading, sources) {
   body.appendChild(headlineComparison(story, selected, heading));
   if (local) {
     body.append(coverageFacts(story), distribution(story));
@@ -987,6 +1010,10 @@ function appendCoverage(body, story, selected, heading) {
     coverage.appendChild(row);
   }
 
+  if (local) {
+    body.append(listedOwners(story, sources));
+    return;
+  }
   const ownership = el("details", "comparison-detail");
   ownership.appendChild(el("summary", null, "Who owns this coverage"));
   body.appendChild(ownership);
@@ -1046,7 +1073,7 @@ function coverageFacts(story) {
   }
   const largest = story.owners.slice().sort((a, b) => b[1] - a[1])[0];
   if (largest) add("Ownership", largest[1] > 1 ?
-    largest[0] + " owns " + largest[1] + " of the " + story.outlet_count + " outlets." :
+    largest[0] + " is listed for " + largest[1] + " of the " + story.outlet_count + " outlets." :
     "No listed parent company owns multiple outlets here.");
   const reach = window.OpenbandCoverage.blindspotEvidence(story, story.camp_pools);
   if (reach) add(story.blindspot ? "Less coverage on the " + story.blindspot : "Coverage by side", reach);
@@ -1286,13 +1313,25 @@ async function renderSources() {
   const view = $("#view");
   view.textContent = "";
   view.appendChild(loading("Loading sources…"));
+  const epoch = state.epoch;
   const payload = await Data.sources();
-  if (state.view !== "sources") return;
+  if (state.epoch !== epoch || state.view !== "sources") return;
   state.sources = payload;
   state.meta = payload.meta;
   updateChrome();
   view.textContent = "";
 
+  if (local) {
+    const {sourceDirectory} = await import("/source-directory.js");
+    if (state.epoch !== epoch) return;
+    sourceDirectory(view, payload, LABEL, el);
+    if (document.activeElement === view) {
+      const title = view.querySelector("h1");
+      title.tabIndex = -1;
+      title.focus({preventScroll:true});
+    }
+    return;
+  }
   const meta = payload.meta;
   const stats = el("div", "stat-row");
   const addStat = (value, label) => {
@@ -1688,7 +1727,15 @@ function show(view) {
     root.replaceChildren(container);
     window.OpenbandSaves.mount(container);
   }
-  else if (view === "sources") renderSources().catch(() => { if (state.view === "sources") root.replaceChildren(el("p", "empty", "The source list is still loading. Try again shortly.")); });
+  else if (view === "sources") {
+    const epoch = state.epoch;
+    renderSources().catch(() => {
+      if (state.epoch !== epoch) return;
+      const retry = el("button", "choice", "Reload sources");
+      retry.onclick = () => location.reload();
+      root.replaceChildren(el("p", "empty", "Couldn’t open the source directory."), retry);
+    });
+  }
   else if (view === "bias") renderBias();
   else renderAbout();
 }

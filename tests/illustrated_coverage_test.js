@@ -48,7 +48,7 @@ Deno.test('public coverage briefs use measured headline, country and ownership c
   assert.equal(brief({articles}), 'All 2 outlets in this edition used the same headline.');
   articles.push(article('C', 'A new mission to the moon'));
   assert.equal(brief({articles, countries: ['US', 'UK']}), 'Coverage spans 2 countries and 2 distinct headlines.');
-  assert.equal(brief({articles, owners: [['News Group', 2]]}), 'News Group owns 2 of the 3 outlets covering this story.');
+  assert.equal(brief({articles, owners: [['News Group', 2]]}), 'News Group is listed as owner of 2 of the 3 outlets covering this story.');
 });
 
 Deno.test('flipped coverage keeps the selected outlet first and compares distinct wording', () => {
@@ -131,4 +131,15 @@ Deno.test('no alert for lead changes, feed gaps or a different representative fr
   assert.equal(later([story('other', b, a, {...c, url:c.url + '/other', id:'new', title:'Different report'})], record), null);
   const split = [story('first', a, b, report('d')), story('second', c, report('e'))];
   assert.equal(later(split, record), null);
+});
+
+Deno.test('only attribute outlets when the contemporaneous source directory agrees with owner counts', () => {
+  const {ownerGroups} = window.OpenbandCoverage;
+  const story = {owners:[['Shared', 2], ['Other', 1]], articles:[report('a'), report('b'), report('c')]};
+  const sources = [{id:'a', owner:'Shared'}, {id:'b', owner:'Other'}, {id:'c', owner:'Shared'}];
+  assert.deepEqual(Array.from(ownerGroups(story, sources).get('Shared')), ['Outlet a', 'Outlet c']);
+  assert.equal(ownerGroups(story, null), null);
+  assert.equal(ownerGroups(story, sources.slice(1)), null);
+  assert.equal(ownerGroups(story, [...sources, sources[0]]), null);
+  assert.equal(ownerGroups(story, sources.map(s => ({...s, owner:'Other'}))), null);
 });
