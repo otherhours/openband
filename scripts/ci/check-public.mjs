@@ -222,7 +222,13 @@ export async function checkPublic(page, origin, width) {
     await menu('Sources');
     const directory = page.locator('.source-directory');
     await directory.getByText('3 of 4', {exact:true}).waitFor();
+    await page.emulateMedia({reducedMotion:'reduce'});
     await button('Feed gaps (2)').click();
+    assert.ok(await directory.locator('.choice').evaluateAll(controls => controls.every(control => {
+      const label = getComputedStyle(control);
+      return label.transitionDuration === '0s' && label.color === getComputedStyle(control.querySelector('span')).color;
+    })));
+    await page.emulateMedia({reducedMotion:'no-preference'});
     await directory.getByText('Feed unavailable').waitFor();
     await directory.getByText('1 of 2 feeds working').waitFor();
     assert.equal(await directory.locator('.source-row').count(), 2);

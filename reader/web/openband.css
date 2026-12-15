@@ -122,7 +122,7 @@ body[data-view="watch"] .edition-line {margin-top:32px}
 .lineup-row-title {display:block;font:610 clamp(15px,1.22vw,18px)/1.25 var(--sans);letter-spacing:-.024em;overflow-wrap:break-word}
 .lineup-row-source {display:block;margin-top:5px;font-size:12px;font-weight:470}
 .lineup-arrow,.lineup-row,.destination,.lineup-compare {transition:background-color .14s ease,color .14s ease}
-@media(prefers-reduced-motion:reduce) {*,*::before,*::after {scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media(prefers-reduced-motion:reduce) {*,*::before,*::after {scroll-behavior:auto!important;animation-duration:.01ms!important;transition:none!important}}
 
 .story-line,.pager {max-width:840px;margin-inline:auto}
 .story-line {padding:20px 0 25px;border-bottom:1px solid var(--border)}
