@@ -246,12 +246,17 @@ window.OpenbandSaves = (() => {
       const record = localRecord(row.dataset.savedStory);
       const changes = record && changesFor(record);
       const previous = row.querySelector(".saved-changes");
-      if (changes) {
-        const panel = changesPanel(changes);
+      const focused = previous?.contains(document.activeElement) && document.activeElement;
+      const panel = changes && changesPanel(changes);
+      if (panel) {
         panel.open = previous?.open || false;
         row.append(panel);
       }
       previous?.remove();
+      if (focused) {
+        const next = panel?.querySelector(focused.matches("a") ? "a" : "summary");
+        (next || row.querySelector("h2 a")).focus({preventScroll:true});
+      }
     }
   }
 

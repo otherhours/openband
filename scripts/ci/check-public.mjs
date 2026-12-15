@@ -187,10 +187,18 @@ export async function checkPublic(page, origin, width) {
     await copy.waitFor();
     assert.ok(await copy.evaluate(node => node === document.activeElement));
     updated.id = 'replacement';
-    await page.locator('.tools summary').click();
-    await button('Reload edition').click();
+    holdNews = new Promise(resolve => { release = resolve; });
+    try {
+      await page.locator('.tools summary').click();
+      await button('Reload edition').click();
+      await changes.locator('summary').focus();
+    } finally {
+      release();
+      holdNews = undefined;
+    }
     await page.locator('.saved-changes a[href="#compare/replacement"]').waitFor({state:'attached'});
-    await changes.locator('summary').press('Enter');
+    assert.ok(await changes.locator('summary').evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Enter');
     await changes.getByText(updated.title, {exact:true}).waitFor();
     await changes.getByText('North Coast Review', {exact:true}).waitFor();
     await checkWidth();
