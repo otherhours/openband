@@ -104,5 +104,14 @@ window.OpenbandCoverage = (() => {
     return headlines.size + " distinct headlines across " + count + " outlets.";
   }
 
-  return {compare, distinctWords, blindspotEvidence, coverageBrief};
+  function chronology(articles) {
+    const stamp = article => {
+      const value = Date.parse(article.published);
+      return Number.isFinite(value) ? value : Infinity;
+    };
+    // Preserve edition order for ties and keep undated reports at the end.
+    return [...articles].sort((a, b) => stamp(a) - stamp(b));
+  }
+
+  return {chronology, compare, distinctWords, blindspotEvidence, coverageBrief};
 })();

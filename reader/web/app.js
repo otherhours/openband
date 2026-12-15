@@ -693,6 +693,18 @@ function coverageEvidence(story, pools) {
   return el("p", "coverage-evidence", evidence || "Responding-outlet counts are unavailable for this story.");
 }
 
+const publicationFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC",
+});
+
+function publicationTime(article) {
+  const stamp = Date.parse(article.published);
+  if (!Number.isFinite(stamp)) return el("span", "publication-time", "Time unavailable");
+  const time = el("time", "publication-time", publicationFormat.format(stamp) + " UTC");
+  time.dateTime = new Date(stamp).toISOString();
+  return time;
+}
+
 function headlineGroup(group, label, storyId) {
   const box = el("section", "headline-group");
   const count = group.outlets.length;
@@ -715,6 +727,7 @@ function headlineGroup(group, label, storyId) {
       sources.appendChild(el("span", null, article.source));
     }
   }
+  if (local && count === 1) sources.append(publicationTime(group.article));
   box.appendChild(sources);
   return box;
 }
@@ -936,10 +949,18 @@ function appendCoverage(body, story, selected, heading) {
   }
 
   const coverage = el("details", "comparison-detail");
-  coverage.appendChild(el("summary", null, "All " + story.outlet_count + " outlets"));
+  coverage.appendChild(el("summary", null, local
+    ? "Coverage timeline · " + story.outlet_count + (story.outlet_count === 1 ? " outlet" : " outlets")
+    : "All " + story.outlet_count + " outlets"));
+  if (local) {
+    coverage.classList.add("coverage-timeline");
+    coverage.append(el("p", "story-meta", "One headline per outlet, ordered by feed publication time. Times may reflect updates. The earliest entry here may not be the original report."));
+  }
   body.appendChild(coverage);
-  for (const article of story.articles) {
+  const ordered = local ? window.OpenbandCoverage.chronology(story.articles) : story.articles;
+  for (const article of ordered) {
     const row = el("div", "outlet-row");
+    if (local) row.append(publicationTime(article));
     const tag = el("span", "outlet-tag");
     const swatch = el("i");
     swatch.style.background = `var(--${article.lean_slug})`;
@@ -958,7 +979,7 @@ function appendCoverage(body, story, selected, heading) {
     }
     link.addEventListener("click", () => recordRead(article));
     row.appendChild(link);
-    row.appendChild(el("span", "when", ago(article.published)));
+    if (!local) row.appendChild(el("span", "when", ago(article.published)));
     coverage.appendChild(row);
   }
 
@@ -969,8 +990,7 @@ function appendCoverage(body, story, selected, heading) {
   const solo = story.owners.length - shared.length;
   if (!shared.length) {
     ownership.appendChild(el("p", "story-meta",
-      `No parent company owns more than one of the ${story.outlet_count} outlets here — ` +
-      `this story's coverage is ownership-diverse.`));
+      "No shared parent company appears in the available ownership records."));
   } else {
     const table = el("table", "owners");
     const widest = shared[0][1];
@@ -988,7 +1008,7 @@ function appendCoverage(body, story, selected, heading) {
     ownership.appendChild(table);
     if (solo) {
       ownership.appendChild(el("p", "story-meta",
-        `Plus ${solo} outlet${solo === 1 ? "" : "s"} with no shared parent company.`));
+        `Plus ${solo} outlet${solo === 1 ? "" : "s"} with no shared parent company listed.`));
     }
   }
 
@@ -1026,6 +1046,8 @@ function coverageFacts(story) {
     "No listed parent company owns multiple outlets here.");
   const reach = window.OpenbandCoverage.blindspotEvidence(story, story.camp_pools);
   if (reach) add(story.blindspot ? "Less coverage on the " + story.blindspot : "Coverage by side", reach);
+  if (story.outlet_count > 1) add("Check the sources",
+    "Different headlines or owners can still point to the same reporting. Compare the bylines and look for a shared wire service or original source.");
   return facts;
 }
 

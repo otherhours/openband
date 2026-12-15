@@ -58,6 +58,12 @@ export async function checkPublic(page, origin, width) {
     await button('Highlight different words').click();
     await page.locator('.headline-comparison mark').first().waitFor();
     await page.locator('.coverage-facts').getByText('United States').waitFor();
+    await page.getByText("Check the sources", {exact:true}).waitFor();
+    await page.locator(".coverage-timeline summary").press("Enter");
+    const times = page.locator(".coverage-timeline time");
+    await times.first().waitFor();
+    assert.equal(await times.count(), 2);
+    assert.match(await times.first().innerText(), /UTC$/);
     await checkWidth();
     await button('Back to lineup').click();
     await button('Save story').click();

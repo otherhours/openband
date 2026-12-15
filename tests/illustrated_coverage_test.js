@@ -69,3 +69,10 @@ Deno.test('word highlights preserve the headline and distinguish changes to quan
   assert.equal(parts.map(part => part.text).join(''), title);
   assert.deepEqual(Array.from(parts.filter(part => part.distinct), part => part.text), ['NOT', '3']);
 });
+
+Deno.test('timeline respects offsets, retains ties and keeps undated outlets last without reordering the edition', () => {
+  const articles = [null, '2026-12-14T10:00:00-05:00', '2026-12-14T14:00:00Z', '2026-12-14T15:00:00Z', undefined]
+    .map((published, id) => ({id, published}));
+  assert.deepEqual(Array.from(window.OpenbandCoverage.chronology(articles), a => a.id), [2, 1, 3, 0, 4]);
+  assert.deepEqual(articles.map(a => a.id), [0, 1, 2, 3, 4]);
+});
