@@ -6,9 +6,13 @@ Openband is a daily news and video reader by Otherhours. [Read & Watch](https://
 
 - **Lineup** starts with the same six stories for everyone. Progress, searches and filters apply only to the current browser. Blindspots compares coverage across responding outlets.
 - **For you** offers up to six stories. Choose topics or skip setup. Follows, saves, likes, comparisons and opens help rank whole stories. The selection explains each pick and makes room for unfamiliar topics and publishers. Publisher political ratings are excluded from preference signals. Short coverage notes count distinct headlines, countries or shared owners without quoting article bodies.
+- **Menu → Saved articles** opens the headlines as you saved them. If a later edition contains at least two matching publisher links, expand the changes below the title to compare revised wording and additional outlets. Feed coverage varies, so this is a comparison of two snapshots. Removing the save also removes its comparison.
+- **Menu → Sources** lets you search by outlet, owner or country. Use **Feed gaps** to check missing sections and **Shared owners** to see outlets grouped by listed owner. The story comparison also shows publication times and owner records.
 - **Deep reads** and **Newsletter** link to individual articles and issues. **Watch** filters a shared list of creators on the device.
 
 Open **Menu → Personalization** to manage followed or muted topics, follow publishers, review activity, disable learning, reset recommendations or clear the public reader. A reset keeps saves and creator choices. Export and import move data between browsers using an unencrypted JSON file. Import replaces the current public reader data after confirmation.
+
+The [discovery notes](docs/discovery.md) explain how Openband links editions, estimates topics and tests story grouping.
 
 The public app keeps bookmarks, choices, progress and recommendation history in its own IndexedDB database. Recent signals decay with a 30-day half-life and expire after 90 days. Browser storage restrictions fall back to temporary, per-tab state. Clearing site data removes the local collection. People using the same browser profile share it. Publisher links and YouTube media contact their respective services.
 
