@@ -42,3 +42,20 @@ test('recent interests decay and explicit dislikes outweigh saves', () => {
   assert.equal(pickStories(pair, {signals:[{...signal, rating:-1}]}, now)[0].id, 'a');
   assert.equal(pickStories(pair, {signals:[{...signal, updated_at:'2020-01-01'}]}, now)[0].id, 'a');
 });
+
+for (const history of [false, true]) {
+  test('preserves material headline changes and suppresses repeats ' + (history ? 'after reading' : 'within a slate'), () => {
+    const lead = story('1', 'world', 'One', 'Council will raise transit fares by 5 percent');
+    const profile = history ? {signals: [{id: lead.id, title: lead.title, opened: true, updated_at: lead.last_published}]} : {};
+    const pool = history ? [] : [lead];
+    for (const [change, expected] of [
+      ['Council will raise transit fares by 8 percent', true],
+      ['Council will not raise transit fares by 5 percent', true],
+      ['Council will raise transit fares by 5 percent.', false],
+      ['COUNCIL will raise transit fares by 5 percent', false],
+    ]) {
+      const picks = pickStories([...pool, story('2', 'world', 'Two', change)], profile, now);
+      assert.equal(picks.some(item => item.id === '2'), expected, change);
+    }
+  });
+}

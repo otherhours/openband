@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from cluster import cluster
+from cluster import build_vectors, cluster, state_court_jurisdiction
 
 
 class ClusterTests(unittest.TestCase):
@@ -16,3 +17,47 @@ class ClusterTests(unittest.TestCase):
 
         self.assertIn([0], groups)
         self.assertIn([1, 2], groups)
+
+    def test_state_court_stories_stay_separate(self):
+        headlines = [
+            "Florida court blocks abortion law",
+            "Florida court blocks abortion law in ruling",
+            "Florida court blocks abortion law after challenge",
+            "Texas court blocks abortion law",
+            "Texas court blocks abortion law in ruling",
+        ] + [f"Unrelated background headline {i}" for i in range(100)]
+        groups = cluster([{"title": title} for title in headlines])
+        self.assertIn([0, 1, 2], groups)
+        self.assertIn([3, 4], groups)
+
+    def test_unknown_jurisdiction_cannot_bridge_conflicting_courts(self):
+        articles = [{"title": title} for title in (
+            "Florida court blocks abortion law",
+            "Court blocks abortion law",
+            "Texas court blocks abortion law",
+        )]
+        # Force the unknown article to merge first; the second edge must not
+        # carry a different state into the resulting cluster.
+        with patch("cluster.candidate_pairs", return_value=[(1, 0, 1), (1, 1, 2)]):
+            groups = cluster(articles, threshold=0)
+        self.assertIn([0, 1], groups)
+        self.assertIn([2], groups)
+
+    def test_state_court_detection_is_conservative(self):
+        self.assertEqual(state_court_jurisdiction("New York Supreme Court rules"), "new york")
+        self.assertEqual(state_court_jurisdiction("Florida's court rules"), "florida")
+        self.assertIsNone(state_court_jurisdiction("Florida federal court rules"))
+        self.assertIsNone(state_court_jurisdiction("Florida court and Texas court rule"))
+        self.assertIsNone(state_court_jurisdiction("Court rules on Florida law"))
+
+    def test_excerpt_terms_add_positive_evidence(self):
+        title = "Harbor bridge reopens after repairs"
+        articles = [{"title": title}, {"title": "Traffic resumes", "summary": title}]
+        vectors, _ = build_vectors(articles)
+        self.assertGreater(vectors[1]["bridge"], 0)
+        self.assertEqual(cluster(articles), [[0, 1]])
+
+    def test_common_identical_titles_still_respect_dates(self):
+        articles = [{"title": "Harbor bridge reopens after repairs", "published_ts": day * 86400}
+                    for day in (2, 1, 3, 1, 20)]
+        self.assertEqual(cluster(articles), [[0, 1, 2, 3], [4]])

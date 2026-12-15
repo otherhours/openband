@@ -48,6 +48,25 @@ SIM_THRESHOLD = 0.32
 MIN_SHARED = 2          # candidate pairs must share at least this many tokens
 MAX_GAP_DAYS = 6.0      # never merge articles this far apart in time
 
+# Only explicit state-court references in headlines are used: a location in a
+# summary, or a state mentioned elsewhere in a headline, may be incidental.
+_STATES = """Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|
+Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|
+Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|
+Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|
+North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|
+South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|West Virginia|Wisconsin|Wyoming""".replace("\n", "")
+_STATE_COURT = re.compile(
+    rf"\b({_STATES})(?:['’]s)?\s+(?:(?:state|supreme|appellate|appeals|high)\s+)*courts?\b",
+    re.IGNORECASE,
+)
+
+
+def state_court_jurisdiction(title):
+    """Return the jurisdiction only when the headline identifies exactly one."""
+    states = {match.group(1).lower() for match in _STATE_COURT.finditer(title)}
+    return next(iter(states)) if len(states) == 1 else None
+
 
 def tokenize(text):
     return [t for t in TOKEN_RE.findall(text.lower())
@@ -74,7 +93,7 @@ def build_vectors(articles, summary_weight=0.35):
         vec = {}
         for tok, tf in counts.items():
             idf = math.log(1.0 + n / df[tok])
-            vec[tok] = (1.0 + math.log(tf)) * idf
+            vec[tok] = math.log1p(tf) * idf
         norm = math.sqrt(sum(w * w for w in vec.values())) or 1.0
         vectors.append({t: w / norm for t, w in vec.items()})
     return vectors, df
@@ -101,6 +120,18 @@ def candidate_pairs(articles, vectors, df):
         for a_idx in range(len(docs)):
             for b_idx in range(a_idx + 1, len(docs)):
                 shared[(docs[a_idx], docs[b_idx])] += 1
+
+    # Common wording can exhaust the frequency cutoff in small editions.
+    # Link adjacent copies only, retaining time and similarity checks below.
+    previous = {}
+    for i in sorted(range(n), key=lambda k: articles[k].get("published_ts") or 0):
+        title = " ".join(articles[i]["title"].casefold().split())
+        if len(set(tokenize(title))) < MIN_SHARED:
+            continue
+        if title in previous:
+            pair = tuple(sorted((previous[title], i)))
+            shared[pair] = max(shared[pair], MIN_SHARED)
+        previous[title] = i
 
     pairs = []
     for (i, j), count in shared.items():
@@ -136,6 +167,7 @@ def cluster(articles, threshold=SIM_THRESHOLD):
     parent = list(range(len(articles)))
     centroid = [dict(v) for v in vectors]
     size = [1] * len(articles)
+    jurisdictions = [state_court_jurisdiction(art["title"]) for art in articles]
 
     def find(x):
         while parent[x] != x:
@@ -147,12 +179,17 @@ def cluster(articles, threshold=SIM_THRESHOLD):
         ri, rj = find(i), find(j)
         if ri == rj:
             continue
+        # Carry the known jurisdiction through merges, including via articles
+        # that do not name a court, so they cannot bridge conflicting cases.
+        if jurisdictions[ri] and jurisdictions[rj] and jurisdictions[ri] != jurisdictions[rj]:
+            continue
         # Average-link guard: the merged groups must still resemble each other.
         if cosine(centroid[ri], centroid[rj]) < threshold * 0.92:
             continue
         merged = _merge_centroids(centroid[ri], centroid[rj], size[ri], size[rj])
         big, small = (ri, rj) if size[ri] >= size[rj] else (rj, ri)
         parent[small] = big
+        jurisdictions[big] = jurisdictions[ri] or jurisdictions[rj]
         centroid[big] = merged
         size[big] = size[ri] + size[rj]
 
