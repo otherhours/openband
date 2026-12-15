@@ -1,6 +1,6 @@
 # Openband Read & Watch
 
-For the public app, run `npm ci` and `npm run dev` from the repository root and visit `/app`. See the [public reader guide](../README.md) for recommendations and privacy controls.
+For the public app, run `npm ci` and `npm run dev` from the repository root and visit `/`. See the [public reader guide](../README.md) for recommendations and privacy controls.
 
 The release pipeline uses `python3 reader/build_static.py --edition-data .ci/reader`. This path calls [public_edition.py](public_edition.py) directly and never runs article indexing. The manual GitLab preview uses `--public` to build a link-only HTML artifact for developers. Personalization is available in the hosted and Astro development readers.
 

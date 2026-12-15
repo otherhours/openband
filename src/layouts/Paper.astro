@@ -1,5 +1,5 @@
 ---
-const { reader = false } = Astro.props;
+const { reader = false, title = "Openband" } = Astro.props;
 const home = reader ? '/app' : '/';
 ---
 <!doctype html>
@@ -9,7 +9,7 @@ const home = reader ? '/app' : '/';
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#142d23">
   <meta name="description" content="A finite daily edition from Otherhours. Read the briefing, explore original reporting, and follow developing stories.">
-  <title>Openband</title>
+  <title>{title}</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link is:inline rel="stylesheet" href="/style.css">
   <slot name="head" />

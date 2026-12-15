@@ -1,31 +1,14 @@
 ---
-import Paper from '../layouts/Paper.astro';
+import source from '../../reader/web/index.html?raw';
+
+// Use the same document as the Python and portable editions. Relative asset
+// links need a namespace on both / and the original /app URL.
+let html = source.trim().replace(/^<!doctype html>\s*/i, '').replace(
+  /\b(href|src)="([a-z][\w.-]*\.(?:css|js|svg))"/g,
+  '$1="/illustrated/$2"',
+);
+html = html.replace('<html lang="en">', '<html lang="en" data-hosted>')
+  .replace('<script src="/illustrated/app.js"></script>', '<script type="module" src="/illustrated-entry.js"></script>');
 ---
-<Paper>
-  <Fragment slot="head">
-    <script is:inline defer src="/legacy-links.js"></script>
-  </Fragment>
-  <Fragment slot="navigation">
-    <a href="/app">Read</a><a href="/app#watch">Watch</a><a href="/app#newsletter">Newsletter</a>
-  </Fragment>
-  <section class="intro" aria-labelledby="intro-title">
-    <div class="intro-copy"><p class="kicker">Openband · The Otherhours daily paper</p>
-      <h1 id="intro-title">Read <em>&amp; Watch.</em></h1>
-      <p class="intro-deck">Compare coverage, discover new perspectives, and get recommendations that stay in your browser. No sign-in required.</p>
-      <div class="intro-actions"><a class="primary" href="/app">Open Read &amp; Watch</a><a href="/app?sample=1">Read a sample edition</a></div>
-    </div>
-    <a class="intro-paper" href="/app?sample=1" aria-label="Explore today’s sample edition">
-      <div class="intro-dateline"><span>Sample edition</span><span>Today’s six</span></div>
-      <div class="intro-art cover-space"></div>
-      <div class="intro-story"><p class="kicker">Compare coverage</p><h2>One story, different headlines.</h2><p>Explore today’s reporting and try your own recommendations. Sample choices disappear when you leave.</p></div>
-    </a>
-  </section>
-  <section class="reader-guide" id="guide" aria-labelledby="guide-title">
-    <h2 id="guide-title">How to read Openband</h2>
-    <dl><dt>Compare coverage</dt><dd>Choose a headline in the lineup and open its coverage to see how different outlets report the story.</dd>
-    <dt>Make it yours</dt><dd>Choose topics in For you. Save stories and tell Openband what you’d like more or less of. Read full articles at the publisher.</dd>
-    <dt>Watch your creators</dt><dd>Open Watch for recent uploads. Use Manage creators to choose whose videos appear in your feed.</dd></dl>
-  </section>
-  <a slot="footer" href="#guide">Reader guide</a>
-  <a slot="footer" href="/app?demo=1">Historical editions · 2022</a>
-</Paper>
+<!DOCTYPE html>
+<Fragment set:html={html} />

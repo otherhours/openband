@@ -187,18 +187,14 @@ try {
     await page.route(origin + '/api/auth/session', route => route.fulfill({
       json: { enabled: true, authenticated: false },
     }));
-    await page.goto(origin);
-    await page.locator('#intro-title').waitFor();
+    await page.goto(origin + '/#guide');
+    await page.locator('#guide').waitFor();
+    assert.equal(page.url(), origin + '/about#guide');
     assert.equal(await page.locator('script[type="module"][src*="/_astro/app."]').count(), 0);
     await page.goto(origin + '/?page=saved');
     await page.locator('#sign-in-email').waitFor();
     assert.equal(page.url(), origin + '/app?page=saved');
-    await page.goto(origin);
-    assert.equal(await page.locator('#sign-in').count(), 0);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-    await page.screenshot({ path: 'reading-checks/intro-' + width + '.png', fullPage: true });
     await checkPublic(page, origin, width);
-    await page.goto(origin);
     await page.goto(origin + '/app?demo=1');
     await page.locator('#tuned-title').waitFor();
     assert.equal(new URL(page.url()).pathname, '/app');

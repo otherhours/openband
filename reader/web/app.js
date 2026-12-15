@@ -1979,7 +1979,7 @@ async function init() {
   });
   document.addEventListener("click", event => {
     const tools = $(".tools");
-    const menuLink = event.target.closest(".tool-menu a");
+    const menuLink = event.target.closest('.tool-menu a[href^="#"]');
     if (local && menuLink && !event.defaultPrevented && event.button === 0 &&
         !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       const destination = menuLink.getAttribute("href").slice(1);
