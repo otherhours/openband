@@ -22,7 +22,8 @@ const build = { commit, files: [...routes.values()].map(([path, , bytes]) => ({
 })).concat([{ path: '_worker.js', sha256: 'x' }]) };
 const session = { enabled: true, authenticated: false };
 let stale = true;
-let readerPolicy = "default-src 'self'; frame-src 'self' https://www.youtube-nocookie.com";
+const readerPolicy = "default-src 'self'; frame-src 'self' https://www.youtube-nocookie.com";
+let blockedPath;
 const server = createServer((req, res) => {
   if (req.url === '/api/public/edition' || req.url === '/api/public/watch') {
     res.setHeader('Content-Type', 'application/json');
@@ -38,7 +39,10 @@ const server = createServer((req, res) => {
     res.writeHead(405, { Allow: 'GET, POST' });
     return res.end('{"error":"Use GET or POST."}');
   }
-  if (req.url === '/app') res.setHeader('Content-Security-Policy', readerPolicy);
+  if (req.url === '/' || req.url === '/app') {
+    const extra = req.url === blockedPath ? ", default-src 'self'; frame-src 'self'" : '';
+    res.setHeader('Content-Security-Policy', readerPolicy + extra);
+  }
   const route = routes.get(req.url === '/app?page=saved' ? '/classic' : req.url);
   if (!route) {
     res.writeHead(404);
@@ -59,10 +63,11 @@ try {
   await verifyDeployment(url, 'backend');
   const verify = () => verifyDeployment(url, 'production', build, { retryDelay: 0 });
   await verify();
-  const originalPolicy = readerPolicy;
-  readerPolicy += ", default-src 'self'; frame-src 'self'";
-  await assert.rejects(verify(), /policy blocks video playback/);
-  readerPolicy = originalPolicy;
+  for (const path of ['/', '/app']) {
+    blockedPath = path;
+    await assert.rejects(verify(), /policy blocks video playback/);
+  }
+  blockedPath = undefined;
   session.enabled = false;
   await assert.rejects(verify(), /Unexpected anonymous session/);
   session.enabled = true;

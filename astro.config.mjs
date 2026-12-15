@@ -3,7 +3,7 @@ import { classicReaderRoute } from './scripts/reader-route.mjs';
 
 export default defineConfig({
   publicDir: './web',
-  server: { open: '/app' },
+  server: { open: '/' },
   vite: {
     plugins: [{
       name: 'openband-reader-routes',

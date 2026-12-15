@@ -30,7 +30,16 @@ export async function checkPublic(page, origin, width) {
   await page.route(origin + '/api/**', api);
   page.setDefaultTimeout(6000);
   try {
-    await page.locator('.intro-actions a[href="/app?sample=1"]').click();
+    await page.goto(origin);
+    await lineup.getByRole('heading', {name: 'Today’s six'}).waitFor();
+    assert.equal(page.url(), origin + '/');
+    assert.equal(await page.locator('#sign-in, #intro-title').count(), 0);
+    await menu('About Openband');
+    await page.getByRole('heading', {name: 'About Openband'}).waitFor();
+    assert.equal(page.url(), origin + '/about');
+    await checkWidth();
+    await page.screenshot({path: 'reading-checks/about-' + width + '.png', fullPage: true});
+    await page.getByRole('link', {name: 'Read a sample edition'}).click();
     await lineup.locator('.lineup-title').waitFor();
     const headline = lineup.locator('.lineup-title a');
     const publisher = lineup.locator('.lineup-publisher');
@@ -79,8 +88,9 @@ export async function checkPublic(page, origin, width) {
     assert.equal(await page.locator('[data-interest="topics/science"]').getAttribute('aria-pressed'), 'false');
     await page.getByRole('link', {name: 'Exit sample'}).click();
     await button('Save story').waitFor();
-    await page.goto(origin);
-    await page.locator('.intro-actions a[href="/app"]').click();
+    assert.equal(page.url(), origin + '/');
+    await page.locator('footer').getByRole('link', {name: 'About Openband'}).click();
+    await page.getByRole('link', {name: 'Read today’s edition'}).click();
     await lineup.getByRole('heading', {name: 'Today’s six'}).waitFor();
     await checkWidth();
     const common = await titles();

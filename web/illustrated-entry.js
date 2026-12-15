@@ -1,5 +1,6 @@
 // Only the legacy owner view checks a session. Public browsing has no account requests.
-const owner = new URLSearchParams(location.search).get('owner') === '1';
+const query = new URLSearchParams(location.search);
+const owner = query.get('owner') === '1';
 async function openReader() {
   const view = document.getElementById('view');
   view.textContent = 'Opening your edition…';
@@ -8,13 +9,13 @@ async function openReader() {
       const [{ createLocalReader }, { personalize }] = await Promise.all([
         import('./local-reader.js'), import('./personalization.js'),
       ]);
-      const sample = new URLSearchParams(location.search).get('sample') === '1';
+      const sample = query.get('sample') === '1';
       const local = await createLocalReader({ sample });
       if (sample) {
         const banner = document.createElement('aside');
         banner.className = 'sample-banner';
         const exit = document.createElement('a');
-        exit.href = '/app';
+        exit.href = '/';
         exit.textContent = 'Exit sample';
         banner.append('Sample edition · Changes reset on reload. ', exit);
         document.querySelector('.topbar').after(banner);
@@ -55,4 +56,13 @@ if (owner && typeof BroadcastChannel !== 'undefined') {
     if (typeof event.data === 'string' && event.data.startsWith('auth/')) location.reload();
   };
 }
-openReader();
+
+// Keep bookmarked library and historical edition links on their original /app routes.
+const classic = ['signin', 'demo', 'page', 'article', 'story', 'date', 'view'].some(key => query.has(key));
+if (location.pathname === '/' && (owner || classic)) {
+  location.replace('/app' + location.search + location.hash);
+} else if (location.pathname === '/' && location.hash === '#guide') {
+  location.replace('/about#guide');
+} else {
+  openReader();
+}

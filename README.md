@@ -1,6 +1,6 @@
 # Openband
 
-Openband is a daily news and video reader by Otherhours. [Read & Watch](https://openband.pages.dev/app) opens a shared edition without signing in. Compare how different publishers cover a story, then follow links to the original reporting. Some publishers require subscriptions.
+Openband is a daily news and video reader by Otherhours. [Read & Watch](https://openband.pages.dev/) opens a shared edition without signing in. Compare how different publishers cover a story, then follow links to the original reporting. Some publishers require subscriptions.
 
 ### Read & Watch
 
@@ -24,11 +24,11 @@ The only public edition routes are exact, query-free `GET /api/public/edition` a
 
 ### Try the sample paper
 
-Choose **Read a sample edition** on the homepage or open `/app?demo=1`. Three historical issues follow the DART mission across September and October 2022. Start on September 27, follow the lead, open the field guide, and use the edition date menu to advance to October 12. The samples load without a Supabase account. Their ratings, bookmarks, follows and reading positions stay in a separate browser-local collection.
+Open **Menu → About Openband** for the reader guide and a sample of the public lineup. For the historical editions, choose **Historical editions · 2022** there or open `/app?demo=1`. Three historical issues follow the DART mission across September and October 2022. Start on September 27, follow the lead, open the field guide, and use the edition date menu to advance to October 12. The samples load without a Supabase account. Their ratings, bookmarks, follows and reading positions stay in a separate browser-local collection.
 
 For a single offline file, run `npm ci` and `npm run build` and open `dist/Openband-Sample.html`. The CI build artifact includes the same file.
 
-For local development, install Python 3 and the Node dependencies with `npm ci`, then run `npm run dev`. This starts Astro with the local Python feed server. Open `/app` for Read & Watch, `/` for the homepage, or `/app?demo=1` for the offline sample editions. The first live edition can take a minute to gather feeds. Edit the illustrated interface in `reader/web/`.
+For local development, install Python 3 and the Node dependencies with `npm ci`, then run `npm run dev`. This starts Astro with the local Python feed server. Open `/` for Read & Watch, `/about` for the reader guide, or `/app?demo=1` for the offline sample editions. The first live edition can take a minute to gather feeds. Edit the illustrated interface in `reader/web/`.
 
 Cloudflare Pages serves the web app and proxies same-origin API requests to a Supabase Edge Function. PostgreSQL stores the public payload and owner data in separate tables in the private `daymark` schema. Owner sign-in uses secure HTTP-only cookies. Legacy owner article routes may still retrieve private reader text, including existing snapshots. They are outside the public publishing path.
 
@@ -113,7 +113,7 @@ A push to protected `main` in `otherhours/openband` runs one serialized producti
 
 The first release checks the existing private schema before recording new migrations in `daymark.release_migration`. Each migration and its checksum commit together. Later releases skip previously applied files and stop if history differs. Other applications in the shared Supabase project keep their own migration history. If a step fails, inspect the failed job and retry it while its commit is still the head of `main`. An already committed database migration stays applied if a later provider step fails.
 
-The production gate is specific to the Otherhours repository and Pages project. For a separate installation, build with `npm ci` and `npm run build`, apply the migrations, deploy the Edge Function, and configure the Pages bindings above. Generate the first edition with `python3 reader/build_static.py --edition-data .ci/reader` and run `deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json` with the database URL and project reference configured. Upload the contents of `dist/` to Pages and visit `/app` without a session.
+The production gate is specific to the Otherhours repository and Pages project. For a separate installation, build with `npm ci` and `npm run build`, apply the migrations, deploy the Edge Function, and configure the Pages bindings above. Generate the first edition with `python3 reader/build_static.py --edition-data .ci/reader` and run `deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json` with the database URL and project reference configured. Upload the contents of `dist/` to Pages and visit `/` without a session.
 
 ## 3. Schedule the morning edition
 

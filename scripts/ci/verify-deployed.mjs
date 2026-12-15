@@ -37,7 +37,7 @@ async function verifyAsset(origin, { path, sha256 }, signal, servedPath = assetP
   if (expectedTypes && !expectedTypes.includes(contentType(response))) {
     throw new Error(path + ' was served as ' + contentType(response));
   }
-  if (path === 'app.html') {
+  if (path === 'index.html' || path === 'app.html') {
     const policies = (response.headers.get('content-security-policy') || '').split(',');
     for (const policy of policies) {
       const frames = policy.split(';').map(rule => rule.trim().split(/\s+/)).find(rule => rule[0] === 'frame-src');
