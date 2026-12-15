@@ -15,6 +15,8 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
+from subject_tags import tags
+
 BASE = Path(__file__).resolve().parent
 CACHE = BASE / "data" / "cache" / "watch"
 SEED = BASE / "web" / "watch.json"
@@ -86,6 +88,15 @@ def parse_feed(raw, channel):
         videos[vid] = {"id": vid, "channel_id": channel, "title": title[:500],
                        "published": stamp.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                        "thumbnail": "https://i.ytimg.com/vi/%s/mqdefault.jpg" % vid}
+        media = entry.find(".//{http://search.yahoo.com/mrss/}content")
+        duration = media.get("duration", "") if media is not None else ""
+        if re.fullmatch(r"[0-9]{1,7}", duration) and int(duration) > 0:
+            videos[vid]["duration_seconds"] = int(duration)
+        description = (entry.findtext(".//{http://search.yahoo.com/mrss/}description")
+                       or entry.findtext("a:summary", "", NS))
+        labels = tags(description)
+        if labels:
+            videos[vid]["tags"] = labels
     return {"name": name[:140], "videos": list(videos.values())}
 
 
@@ -122,7 +133,7 @@ def _channel(channel):
             old_videos = {v["id"]: v for v in previous.get("videos", [])}
             for v in feed["videos"]:
                 old = old_videos.get(v["id"], {})
-                if old.get("duration_seconds"):
+                if "duration_seconds" not in v and old.get("duration_seconds"):
                     v["duration_seconds"] = old["duration_seconds"]
                 if old.get("thumbnail", "").startswith("watch-art/"):
                     v["thumbnail"] = old["thumbnail"]

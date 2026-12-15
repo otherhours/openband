@@ -108,7 +108,7 @@ verify-reader:
   image: python:3.12-slim-bookworm
   dependencies: []
   rules:
-    - changes: [reader/**/*, .gitlab-ci.yml]
+    - changes: [reader/**/*, supabase/functions/daymark/subjects.json, .gitlab-ci.yml]
   script:
     - python3 -m unittest discover -s reader -v
 
@@ -118,7 +118,7 @@ reader-preview:
   dependencies: []
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: [reader/**/*, .gitlab-ci.yml]
+      changes: [reader/**/*, supabase/functions/daymark/subjects.json, .gitlab-ci.yml]
       when: manual
       allow_failure: true
   script:
@@ -136,7 +136,7 @@ gather-reader-edition:
   dependencies: []
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: [reader/**/*, "supabase/functions/daymark/{archives,feeds,reader}.ts", scripts/release/publish-reader.ts, scripts/ci/setup-release-tools.sh, deno.lock, .gitlab-ci.yml]
+      changes: [reader/**/*, supabase/functions/daymark/subjects.json, "supabase/functions/daymark/{archives,feeds,reader}.ts", scripts/release/publish-reader.ts, scripts/ci/setup-release-tools.sh, deno.lock, .gitlab-ci.yml]
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PIPELINE_SOURCE == "push" || ($CI_PIPELINE_SOURCE == "schedule" && $CI_PIPELINE_SCHEDULE_DESCRIPTION == "Publish Read & Watch"))'
   script:
     - python3 reader/build_static.py --edition-data .ci/reader

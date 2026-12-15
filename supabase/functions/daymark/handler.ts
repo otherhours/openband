@@ -1,4 +1,4 @@
-import { validatePublic } from "./public-edition.js";
+import { validatePublic, withoutTags } from "./public-edition.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { lookup } from "./archives.ts";
 import { AuthError, createAuth } from "./auth.ts";
@@ -569,7 +569,12 @@ async function handleRequest(request: Request): Promise<Response> {
       const part = path === "/api/public/edition" ? "news" : "watch";
       const data = await store.publicEdition(part);
       validatePublic(part, data);
-      return response(data);
+      if (request.headers.get("x-openband-tags") !== "1") {
+        return response(withoutTags(part, data));
+      }
+      const result = response(data);
+      result.headers.set("X-Openband-Tags", "1");
+      return result;
     }
     const auth = createAuth();
     const cookie = request.headers.get("Cookie") || "";

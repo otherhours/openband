@@ -5,22 +5,22 @@ Openband is a daily news and video reader by Otherhours. [Read & Watch](https://
 ### Read & Watch
 
 - **Lineup** starts with the same six stories for everyone. Progress, searches and filters apply only to the current browser. Blindspots compares coverage across responding outlets.
-- **For you** offers up to six grouped stories and three individual articles. Choose topics or skip setup. Follows, rules, saves and deliberate feedback guide the selection. Opens and comparisons help avoid repeats. Each pick suggests a reading depth. Expand **Outside your selection** to search the remaining items and see why they were omitted. Publisher political ratings are excluded from preference signals. Short coverage notes count distinct headlines, countries or shared owners without quoting article bodies.
+- **My edition** lists all grouped stories and standalone articles that pass your filters. Search the edition, sort by time or number of outlets, and switch to **Filtered out** to see what matched each rule. **All items** shows the whole collection. With active filters, your next visit to `/app` starts here.
 - **Menu → Saved articles** opens the headlines as you saved them. If a later edition contains at least two matching publisher links, expand the changes below the title to compare revised wording and additional outlets. Feed coverage varies, so this is a comparison of two snapshots. Removing the save also removes its comparison.
 - **Menu → Sources** lets you search by outlet, owner or country. Use **Feed gaps** to check missing sections and **Shared owners** to see outlets grouped by listed owner. The story comparison also shows publication times and owner records.
 - **Deep reads** and **Newsletter** link to individual articles and issues. **Watch** applies your rules to uploads from the creators you follow. Review **Filtered videos** to see what was excluded.
 
-Open **Does this matter to me?** on a story, individual article or upload. Choose **Just curious** to explore without training an interest. After reading or watching, choose **Worth it** or **Not worth it**. The most recent answer replaces your previous answer. Use **Only if something changes** on a grouped story to wait for a possible change in a number, negation or outcome.
+Open **Does this matter to me?** on a story, article or video. Hide only that item, or choose several subjects to exclude now and in future editions. **Keep it** closes the question without changing any filters.
 
-Open **Menu → Personalization** to write one rule at a time, such as “Hide Prime Energy unless business implications” or “I use GitLab”. Review the preview before adding it. See [matching rules and limits](docs/relevance.md). You can also follow or mute topics, follow publishers, forget individual interactions, disable personalization, reset recommendations or clear the public reader. A reset removes rules and feedback while keeping saves and creator choices. Export and import move data between browsers using an unencrypted JSON file. Import replaces the current public reader data after confirmation.
+In **Menu → Manage filters**, browse subjects and outlets or type a rule such as “Hide Prime Energy OR Logan Paul”. Check the match counts and examples before adding it. Edit, remove, pause or reset filters at any time. A reset keeps saves and creator choices. See [filter examples and limits](docs/relevance.md).
 
 The [discovery notes](docs/discovery.md) explain how Openband links editions, estimates topics and tests story grouping.
 
-The public app keeps bookmarks, choices, progress and recommendation history in its own IndexedDB database. Recent signals decay with a 30-day half-life and expire after 90 days. Browser storage restrictions fall back to temporary, per-tab state. Clearing site data removes the local collection. People using the same browser profile share it. Publisher links and YouTube media contact their respective services.
+The public app keeps bookmarks, choices and progress in its own IndexedDB database. Opening, saving or watching an item never trains the filters. **Hide items I open** is off by default. If enabled, it stores opened items locally for 90 days. Browser storage restrictions fall back to temporary, per-tab state. Clearing site data removes the local collection. People using the same browser profile share it. Backups are unencrypted JSON. Import replaces the current public reader data after confirmation. Publisher links and YouTube media contact their respective services.
 
 ### Public content boundary
 
-[Public edition generation](reader/public_edition.py) uses feed descriptions for clustering. Only headlines, publisher links, dates, coverage statistics and selected metadata are shared. It skips the private article cache, archive lookups, copied excerpts, newsletter bodies and extractive summaries. The [closed schema](supabase/functions/daymark/public-edition.js) is checked before publishing, again at delivery and in the public browser. A failed refresh leaves the prior public edition in place.
+[Public edition generation](reader/public_edition.py) uses feed descriptions for clustering and fixed subject labels. Only headlines, publisher links, dates, coverage statistics and selected metadata are shared. It skips the private article cache, archive lookups, copied excerpts, newsletter bodies and extractive summaries. The [closed schema](supabase/functions/daymark/public-edition.js) is checked before publishing, again at delivery and in the public browser. A failed refresh leaves the prior public edition in place.
 
 The only public edition routes are exact, query-free `GET /api/public/edition` and `GET /api/public/watch`. Sources travel with the news edition. The proxy drops session cookies on both routes. Owner data, writes and the classic article reader still require authentication. Use `/app?owner=1` for the signed-in illustrated library. Owner bookmarks and settings remain separate.
 
@@ -110,8 +110,8 @@ A push to protected `main` in `otherhours/openband` runs one serialized producti
 
 1. Verify the accepted artifact, current Git head and provider targets.
 2. Upload the bundle to a Cloudflare preview and verify the served files against the build.
-3. Apply pending Openband migrations, publish the gathered Read & Watch edition, and deploy the `daymark` Edge Function. Check the signed-out session, both public payloads and owner bookmark denial through the live Pages proxy.
-4. Upload the same bundle to the Pages production branch. Check the live assets, release commit and API session at [openband.pages.dev](https://openband.pages.dev/).
+3. Apply pending Openband migrations, deploy the `daymark` Edge Function, then publish the gathered Read & Watch edition. Check the signed-out session, both public payloads and owner bookmark denial through the live Pages proxy.
+4. Upload the same bundle to the Pages production branch. Check both versions of the public feeds, live assets, release commit and API session at [openband.pages.dev](https://openband.pages.dev/).
 
 The first release checks the existing private schema before recording new migrations in `daymark.release_migration`. Each migration and its checksum commit together. Later releases skip previously applied files and stop if history differs. Other applications in the shared Supabase project keep their own migration history. If a step fails, inspect the failed job and retry it while its commit is still the head of `main`. An already committed database migration stays applied if a later provider step fails.
 
@@ -119,7 +119,7 @@ The production gate is specific to the Otherhours repository and Pages project. 
 
 ## 3. Schedule the morning edition
 
-The GitLab schedule **Publish Read & Watch** runs against the protected `main` branch at `0 6 * * *` in `America/New_York`. It gathers publisher feeds and YouTube uploads and publishes them together in `daymark.public_edition`. The same validated edition updates the owner reader. The public table starts empty and never imports a legacy edition. The application reads the last successful edition if a refresh fails. Production releases also gather and publish an edition before promoting the new Pages build.
+The GitLab schedule **Publish Read & Watch** runs against the protected `main` branch at `0 6 * * *` in `America/New_York`. It gathers publisher feeds and YouTube uploads and publishes them together in `daymark.public_edition`. The same validated edition updates the owner reader. The public table starts empty and never imports a legacy edition. The application reads the last successful edition if a refresh fails. Production releases also gather and publish an edition before promoting the new Pages build. Scheduled writes require the deployed reader to accept [subject labels](docs/relevance.md#publication-and-compatibility).
 
 The original paper and its edition history use a separate Supabase morning job.
 

@@ -3,7 +3,6 @@
 Do not load pipeline.OUT, the article text cache, personal searches, or LLM
 results. Feed descriptions help with clustering but are excluded from the output.
 """
-from collections import Counter
 from urllib.parse import urlsplit
 
 import analyze
@@ -11,7 +10,8 @@ import feeds
 import newsletters
 import sources
 import watch_feed
-from reading_desk import PUBLISHERS, select_reads
+from reading_desk import select_reads
+from subject_tags import tags
 
 
 def fields(record, names):
@@ -32,7 +32,11 @@ def publisher_url(address):
 
 
 def headline(item):
-    return fields(item, "id title source source_id published url lean_slug lean_label")
+    result = fields(item, "id title source source_id published url lean_slug lean_label")
+    labels = tags(item.get("summary") or item.get("excerpt"))
+    if labels:
+        result["tags"] = labels
+    return result
 
 
 def public_story(story):
@@ -48,23 +52,17 @@ def individual_links(articles, stories, desk):
     known = members + desk
     urls = {a["url"] for a in known}
     titles = {a["title"].casefold() for a in known}
-    counts = Counter()
     extra = []
     for item in sorted(articles, key=lambda a: a.get("published") or "", reverse=True):
-        source = item["source_id"]
         title = item["title"].casefold()
-        if (source in PUBLISHERS or counts[source] >= 5 or not item.get("published")
-                or item["url"] in urls or title in titles or not title.strip()
+        if (item["url"] in urls or title in titles or not title.strip()
                 # The public JS validator limits UTF-16 code units.
                 or len(item["url"].encode("utf-16-le")) > 8192
                 or len(item["title"].encode("utf-16-le")) > 1200):
             continue
-        counts[source] += 1
         titles.add(title)
         urls.add(item["url"])
         extra.append(headline(item))
-        if len(extra) == 400:
-            break
     return extra
 
 
@@ -106,7 +104,7 @@ def gather(max_age=0, log=print, broaden=False):
 
 def watch():
     feed = watch_feed.get_watch(None)
-    videos = [fields(item, "id title channel_id published duration_seconds") for item in feed["videos"]]
+    videos = [fields(item, "id title channel_id published duration_seconds tags") for item in feed["videos"]]
     for video in videos:
         video["thumbnail"] = f"https://i.ytimg.com/vi/{video['id']}/mqdefault.jpg"
     return {

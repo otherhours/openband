@@ -61,7 +61,7 @@ class PublicEditionTests(unittest.TestCase):
                     "https://a.archive.is./link", "https://user:pass@publisher.example/"):
             self.assertFalse(public_edition.publisher_url(url))
 
-    def test_additional_links_are_bounded_deduplicated_and_metadata_only(self):
+    def test_additional_links_include_full_pool_deduplicated_and_metadata_only(self):
         def item(i, source="local"):
             return dict(id=str(i), source_id=source, source=source, title=f"Local event {i}",
                         published=f"2026-12-{i:02d}", url=f"https://example.org/{i}",
@@ -70,7 +70,26 @@ class PublicEditionTests(unittest.TestCase):
         rows += [item(12, "wsj"), item(13, "regional"), dict(item(14), published=None),
                  dict(item(15), title="LOCAL EVENT 13"), dict(item(16), url=item(13)["url"])]
         links = public_edition.individual_links(rows, [{"articles": [item(11)]}], [item(10)])
-        self.assertEqual([a["id"] for a in links], ["16", "15", "9", "8", "7"])
+        self.assertEqual([a["id"] for a in links], ["16", "15", "12", "9", "8", "7", "6", "5", "4", "3", "2", "1", "14"])
         self.assertNotIn("private", json.dumps(links))
-        many = [item(i, str(i)) for i in range(500)]
-        self.assertEqual(len(public_edition.individual_links(many, [], [])), 400)
+        many = [item(i) for i in range(500)]
+        self.assertEqual(len(public_edition.individual_links(many, [], [])), 500)
+
+    def test_only_fixed_labels_can_cross_from_feed_descriptions(self):
+        item = {"title": "Hydration mystery", "summary": "Secret: Logan Paul and PRIME Hydration."}
+        projected = public_edition.headline(item)
+        self.assertEqual(projected["tags"], ["Prime Energy", "Logan Paul"])
+        self.assertNotIn("Secret", json.dumps(projected))
+        self.assertNotIn("tags", public_edition.headline(dict(item, summary="Amazon Prime Day")))
+        channel = "UC" + "A" * 22
+        feed = f"""<feed xmlns="http://www.w3.org/2005/Atom"
+          xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+          <title>Test</title><yt:channelId>{channel}</yt:channelId>
+          <entry><yt:videoId>Ab12Cd34Ef6</yt:videoId><title>Hydration mystery</title>
+          <published>2026-12-14T12:00:00Z</published>
+          <media:group><media:content duration="1800"/><media:description>Secret PRIME Hydration</media:description></media:group>
+          </entry></feed>"""
+        parsed = public_edition.watch_feed.parse_feed(feed.encode(), channel)
+        self.assertEqual(parsed["videos"][0]["duration_seconds"], 1800)
+        self.assertEqual(parsed["videos"][0]["tags"], ["Prime Energy"])
+        self.assertNotIn("Secret", json.dumps(parsed))

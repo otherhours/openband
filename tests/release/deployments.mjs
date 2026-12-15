@@ -22,10 +22,12 @@ const build = { commit, files: [...routes.values()].map(([path, , bytes]) => ({
 })).concat([{ path: '_worker.js', sha256: 'x' }]) };
 const session = { enabled: true, authenticated: false };
 let stale = true;
+let supportsLabels = false;
 let readerPolicy = "default-src 'self'; frame-src 'self' https://www.youtube-nocookie.com";
 const server = createServer((req, res) => {
   if (req.url === '/api/public/edition' || req.url === '/api/public/watch') {
     res.setHeader('Content-Type', 'application/json');
+    if (supportsLabels && req.headers['x-openband-tags'] === '1') res.setHeader('X-Openband-Tags', '1');
     return res.end(JSON.stringify(req.url.endsWith('watch') ? watch : edition));
   }
   if (req.url === '/api/reader/saved') {
@@ -58,6 +60,8 @@ try {
   await verifyDeployment(url, 'preview', build, { retryDelay: 5, timeout: 1000 });
   await verifyDeployment(url, 'backend');
   const verify = () => verifyDeployment(url, 'production', build, { retryDelay: 0 });
+  await assert.rejects(verify(), /Invalid tagged response/);
+  supportsLabels = true;
   await verify();
   const originalPolicy = readerPolicy;
   readerPolicy += ", default-src 'self'; frame-src 'self'";

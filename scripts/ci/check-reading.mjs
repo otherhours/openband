@@ -11,7 +11,7 @@ const require = createRequire(resolve(process.env.OPENBAND_BROWSER_TOOLS || '.',
 const { chromium } = require('playwright');
 const origin = 'https://openband.test';
 const files = resolve('dist');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.pdf': 'application/pdf',
+const types = { '.json': 'application/json', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.pdf': 'application/pdf',
   '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const policies = new Map(
   (await readFile(resolve(files, '_headers'), 'utf8')).trim().split(/\n\s*\n/).map(section => {

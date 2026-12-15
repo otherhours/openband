@@ -97,7 +97,11 @@ export async function publishReader(
           videos.set(video.id, video);
         }
       }
-      for (const video of watch.videos) videos.set(video.id, video);
+      for (const video of watch.videos) {
+        // A bundled seed can repeat an existing upload without its labels.
+        // Prefer the last validated copy on an outage for that channel.
+        if (videos.get(video.id)?.channel_id !== video.channel_id) videos.set(video.id, video);
+      }
       watch = {
         ...watch,
         videos: [...videos.values()].sort((a, b) =>
@@ -125,6 +129,20 @@ export async function publishReader(
   });
 }
 
+// Scheduled publishes do not install an Edge Function. A schedule might
+// run before a successful rollout, when the old validator rejects any tags.
+export async function verifyTagSupport(request: typeof fetch = fetch) {
+  const result = await request("https://openband.pages.dev/api/public/watch", {
+    headers: { "X-Openband-Tags": "1" },
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
+  await result.body?.cancel();
+  if (!result.ok || result.headers.get("x-openband-tags") !== "1") {
+    throw Error("Deploy the compatible public reader before publishing tagged feeds.");
+  }
+}
+
 if (import.meta.main) {
   if (Deno.args.length !== 2) {
     throw Error("Usage: publish-reader.ts <news.json> <watch.json>");
@@ -138,6 +156,7 @@ if (import.meta.main) {
   const ref = Deno.env.get("SUPABASE_PROJECT_REF");
   if (!ref) throw Error("Missing SUPABASE_PROJECT_REF.");
   checkMigrationTarget(url, ref);
+  if (Deno.env.get("CI_PIPELINE_SOURCE") === "schedule") await verifyTagSupport();
   const db = postgres(url, { max: 1, prepare: false, connect_timeout: 15 });
   try {
     const published = await publishReader(db, edition);

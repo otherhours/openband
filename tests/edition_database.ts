@@ -54,7 +54,7 @@ try {
     const edition = (day: number, id: string, stale = false) => {
       const generated = `2026-12-0${day}T12:00:00Z`;
       const bar = {left: 0, lean_left: 0, center: 2, lean_right: 0, right: 0, unrated: 0};
-      const article = { id: "read-" + day, title: "Read", source: "Semafor", source_id: "semafor", url: "https://example.org/news" };
+      const article = { id: "read-" + day, title: "Read", tags: ["Space"], source: "Semafor", source_id: "semafor", url: "https://example.org/news" };
       return readerPayload({
         format: "openband-public-v1",
         meta: { generated, pools: { left: day, center: 1, right: 2 }, bar, top_owners: [], article_count: 2, story_count: 1 },
@@ -66,12 +66,13 @@ try {
           owner: "Desk", country: "US", factuality: "high", article_count: 1, feeds: 1, feeds_ok: 1 }],
       }, {
         channels: [{ id: channel, name: "Uploads" }], stale_channels: stale ? [channel] : [],
-        videos: [{ id, channel_id: channel, title: "Upload", published: generated }],
+        videos: [{ id, channel_id: channel, title: "Upload", tags: ["Prime Energy"], published: generated }],
       });
     };
     const first = edition(1, "initial-id1", true);
     const current = edition(3, "current-id3");
     const outage = edition(4, "seed-video4", true);
+    outage.watch.videos.push({ ...current.watch.videos[0], tags: [] });
     assert.throws(() => readerPayload({ ...first.news, reads: [] }, first.watch), /valid reads/);
     assert.throws(() => readerPayload({ ...first.news, paragraphs: ["private"] }, first.watch), /Invalid public/);
     assert.equal(await publishReader(admin, first), true);
@@ -104,6 +105,7 @@ try {
     await assert.rejects(() => store.illustratedBookmark(storyId), { status: 404 });
     const watch = await store.illustratedEdition("watch") as typeof outage.watch;
     assert.deepEqual(watch.videos.map(video => video.id), ["seed-video4", "current-id3"]);
+    assert.deepEqual(watch.videos[1].tags, ["Prime Energy"]);
     assert.equal(watch.videos[0].thumbnail, "https://i.ytimg.com/vi/seed-video4/mqdefault.jpg");
     const [access] = await admin`
       SELECT has_table_privilege('daymark_app', 'daymark.illustrated_edition', 'SELECT') AS can_read,

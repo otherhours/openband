@@ -36,7 +36,7 @@ const Data = {
 
   async loadEdition() {
     if (local) {
-      const response = await fetch("/api/public/edition", {credentials: "omit", mode: "same-origin", redirect: "error"});
+      const response = await fetch("/api/public/edition", { headers: { "X-Openband-Tags": "1" }, credentials: "omit", mode: "same-origin", redirect: "error"});
       if (!response.ok) throw Error("The public edition is unavailable. Please try again shortly.");
       const bundle = await response.json();
       local.validatePublic("news", bundle);
@@ -224,7 +224,7 @@ function getFollowupCatalog() {
   // a freshly hidden video cannot reappear as a related recommendation.
   return followupCatalog.then(({ reads, watch }) => {
     const allowed = items => local.filterMedia(items).filter(row => !row.excluded).map(row => row.item);
-    const articles = allowed(reads.map(item => ({ ...item, topic: window.OpenbandLineup.topicOf(item) })));
+    const articles = allowed(reads);
     if (!watch) return { reads: articles };
     const names = new Map(watch.channels.map(c => [c.id, c.name]));
     const videos = watch.videos.map(v => local.videoItem(v, names.get(v.channel_id)));
@@ -258,7 +258,7 @@ function reads() {
 }
 function recordRead(article) {
   if (local) {
-    local.signal(article, {opened: true});
+    local.opened(article);
     return;
   }
   const data = reads();
@@ -915,7 +915,7 @@ async function openStory(id, compare, articleId, snapshot) {
   const count = story.outlet_count;
   const outlets = count + (count === 1 ? " outlet" : " outlets");
   if (local) {
-    local.signal(story, compare ? {compared: true} : {opened: true});
+    local.opened(story);
     const selected = story.articles.find(article => article.id === articleId) ||
       story.articles.find(article => article.title === story.title) || story.articles[0];
     const savedDate = !current && readerDate(new Date(local.get("save:" + id)?.saved));
@@ -1500,7 +1500,7 @@ function renderAbout() {
   <p id="article-method">The default summaries select sentences from publisher excerpts. Optional AI summaries are labeled with their model. Deep reads includes individual articles from the Post, the Journal and Semafor. Openband checks publisher pages and archived copies when building the edition. Available article text opens here.</p>
   <p><a href="https://github.com/Just-Rice/groundish-news">Groundish News by Just-Rice</a> · MIT License</p>
 </div>`;
-  if (local) $("#article-method").textContent = "Openband compares headlines and links to original reporting. Some publishers require subscriptions. For you ranks stories in your browser using preferences, feedback, freshness and topic variety. Opening a link only helps avoid repeats. It makes room for unfamiliar outlets without inferring your politics.";
+  if (local) $("#article-method").textContent = "Openband compares headlines and links to original reporting. Some publishers require subscriptions. My edition lists everything that passes your filters. You choose the order. Opening or saving a story never teaches an interest.";
 }
 
 function setupAddPanel() {
@@ -1650,7 +1650,7 @@ async function loadNews() {
     refresh.disabled = false;
     refresh.textContent = "Reload edition";
   }
-  if (!previous && Data.bundle) window.dispatchEvent(new CustomEvent("openband:edition-ready", {detail: Data.bundle}));
+  if (Data.bundle && previous !== Data.bundle && state.view === "personalization") local.updatePreview(Data.bundle);
   if (newsViews.has(state.view) && (!previous || previous !== Data.bundle)) {
     if (!state.rendered && readingRoute(location.hash)) route();
     else if (readingRoute(location.hash)) state.rendered = null;
@@ -1713,15 +1713,7 @@ function show(view) {
   if (local && !Data.bundle && newsViews.has(view)) return newsStatus(root);
   if (view === "stories" || view === "blindspots") renderStories(view === "blindspots");
   else if (view === "personalization") local.settings(root, Data.bundle);
-  else if (view === "for-you") {
-    local.forYou(root, Data.bundle, (grid, stories, refresh) => {
-      window.OpenbandLineup.mount(grid, {
-        personal: true, stories, refresh, distribution, generated: Data.bundle.meta.generated,
-        getStory: id => Data.story(id), getFollowupCatalog, onOpenArticle: recordRead,
-        canRemove: () => false,
-      });
-    });
-  }
+  else if (view === "for-you") local.myEdition(root, Data.bundle);
   else if (view === "newsletter") {
     renderNewsletters(root);
   } else if (view === "watch") {
@@ -1793,7 +1785,7 @@ function readingRoute(fragment) {
 }
 
 const editionTitle = document.title;
-const destinations = {"for-you": "For you", stories: "lineup", blindspots: "blindspots", reads: "deep reads", saved: "saved", watch: "watch", newsletter: "newsletter"};
+const destinations = {"for-you": "My edition", stories: "lineup", blindspots: "blindspots", reads: "deep reads", saved: "saved", watch: "watch", newsletter: "newsletter"};
 const sessionPrefix = Date.now().toString(36);
 let entryNumber = 0;
 let visit;
@@ -1921,6 +1913,7 @@ function route() {
   document.title = editionTitle;
   const view = location.hash.slice(1) || "stories";
   if (view !== state.rendered) show(view);
+  if (wasReading && local && state.view === "for-you") local.refreshEdition();
   if (wasReading) {
     const fallback = state.view === "saved" && $("#view h1") || main;
     restorePlace(main, fallback);
@@ -1963,6 +1956,16 @@ async function init() {
   }
   if (local) {
     Data.mode = "public";
+    // Respect explicit links. Readers who have set exclusions start behind
+    // those filters on their next visit, with the common Lineup still one click away.
+    if (!location.hash && local.enabled() &&
+        (local.get("filters")?.length || local.get("hideOpened") || local.profile().hidden.length)) {
+      history.replaceState(history.state, "", "#for-you");
+    }
+    window.addEventListener("openband:filters-changed", () => {
+      if (state.view === "for-you") local.refreshEdition();
+      if (state.view === "watch") show("watch");
+    });
   } else {
     try {
       await Data.init();

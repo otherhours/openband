@@ -1,5 +1,7 @@
 # Public reader roadmap
 
+The original discovery work below describes the earlier For you view. [My edition](relevance.md) replaces personal ranking with explicit exclusions.
+
 ## Audit and order of work
 
 Starting at 5cc7170, the shared edition already groups headlines, offers a flip and comparison view, and explains recommendations. Browser history contains lightweight story signals. The public API supplies one edition, so it cannot establish a complete chronology or prove independent sourcing.

@@ -1,4 +1,4 @@
-import { validatePublic } from '../../supabase/functions/daymark/public-edition.js';
+import { validatePublic, withoutTags } from '../../supabase/functions/daymark/public-edition.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
@@ -23,9 +23,9 @@ function contentType(response) {
   return response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
 }
 
-async function request(origin, path, method, signal) {
+async function request(origin, path, method, signal, headers = {}) {
   return fetch(new URL(path, origin), {
-    method, redirect: 'manual', headers: { 'Accept-Encoding': 'identity' },
+    method, redirect: 'manual', headers: { 'Accept-Encoding': 'identity', ...headers },
     signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
   });
 }
@@ -63,7 +63,20 @@ async function verifyEdge(origin, environment, signal) {
       if (shared.status !== 200 || shared.headers.has('set-cookie') || contentType(shared) !== 'application/json') {
         throw new Error('Invalid anonymous response from ' + path);
       }
-      validatePublic(part, await shared.json());
+      const legacy = await shared.json();
+      validatePublic(part, legacy);
+      if (JSON.stringify(legacy) !== JSON.stringify(withoutTags(part, legacy))) {
+        throw new Error('Legacy public response contains subject labels at ' + path);
+      }
+      // During the backend check Pages is still running the previous proxy.
+      if (environment === 'production') {
+        const tagged = await request(origin, path, 'GET', signal, { 'X-Openband-Tags': '1' });
+        if (tagged.status !== 200 || tagged.headers.get('x-openband-tags') !== '1' ||
+            tagged.headers.has('set-cookie') || contentType(tagged) !== 'application/json') {
+          throw new Error('Invalid tagged response from ' + path);
+        }
+        validatePublic(part, await tagged.json());
+      }
     }
     const saved = await request(origin, '/api/reader/saved', 'GET', signal);
     if (saved.status !== 401) throw new Error('Owner bookmarks are not protected');

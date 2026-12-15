@@ -53,8 +53,9 @@ node scripts/ci/verify-deployed.mjs "$preview_url" preview
 
 assert_current_head
 deno run --lock=deno.lock --frozen --allow-env --allow-net --allow-read=supabase/migrations scripts/release/migrate.ts --adopt-baseline
-deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json
+# Install the dual-schema handler before publishing metadata that the old validator rejects.
 supabase functions deploy daymark --project-ref "$SUPABASE_PROJECT_REF" --use-api
+deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json
 node scripts/ci/verify-deployed.mjs https://openband.pages.dev backend
 
 assert_current_head

@@ -1,6 +1,5 @@
 import { publicItem, validatePublic } from './public-edition.js';
-import { selectEdition } from './story-picks.js';
-import { evaluator, validRules } from './relevance.js';
+import { classify, filterRows, parseRule, validRules } from './filters.js';
 
 const ageLimit = 90 * 86400000;
 const topics = ['technology', 'science', 'business', 'world', 'politics', 'culture', 'general'];
@@ -15,7 +14,17 @@ function valid(key, value) {
   if (typeof key !== 'string') return false;
   if (['enabled', 'welcomed'].includes(key)) return typeof value === 'boolean';
   if (['topics', 'muted'].includes(key)) return strings(value) && value.every(t => topics.includes(t));
-  if (key === 'rules') return validRules(value);
+  if (key === 'rules') return strings(value) && value.length <= 64; // Previous reader
+  if (key === 'filters') return validRules(value);
+  if (key === 'hideOpened') return typeof value === 'boolean';
+  if (key === 'editionSort') return ['date', 'coverage'].includes(value);
+  if (key.startsWith('hidden:') || key.startsWith('opened:')) {
+    const opened = key.startsWith('opened:');
+    return only(value, opened ? ['id', 'title', 'members', 'at'] : ['id', 'title', 'members']) &&
+      (value.members === undefined || (Array.isArray(value.members) && value.members.length <= 1000 && value.members.every(validId))) &&
+      validId(value.id) && key === (opened ? 'opened:' : 'hidden:') + value.id &&
+      strings([value.title]) && (!opened || (Number.isFinite(value.at) && value.at <= Date.now() + 60000));
+  }
   if (key === 'publishers') return strings(value);
   if (key === 'creators') return Array.isArray(value) && value.every(c =>
     only(c, ['id', 'name', 'handle', 'enabled']) && typeof c.id === 'string' && /^UC[\w-]{22}$/.test(c.id) && strings([c.name, c.handle ?? '']) && typeof c.enabled === 'boolean');
@@ -65,6 +74,7 @@ export async function createLocalReader({ sample = false } = {}) {
   const enabled = () => get('enabled') !== false;
   const expired = (key, value) => {
     const cutoff = Date.now() - ageLimit;
+    if (key.startsWith('opened:')) return value.at < cutoff;
     if (key.startsWith('signal:')) return Date.parse(value.updated_at) < cutoff;
     if (key.startsWith('openband.lineup.completed.')) {
       const [year, month, day] = key.split('.')[4].split('-').map(Number);
@@ -126,66 +136,65 @@ export async function createLocalReader({ sample = false } = {}) {
             else data.delete(key);
           }));
           if (keys.some(k => k.startsWith('save:'))) window.dispatchEvent(new Event('openband:saves'));
+          if (keys.some(k => ['filters', 'enabled', 'hideOpened'].includes(k) || k.startsWith('hidden:') || k.startsWith('opened:'))) {
+            window.dispatchEvent(new Event('openband:filters-changed'));
+          }
           if (keys.includes('creators')) window.dispatchEvent(new Event('openband:creators-changed'));
         } catch { temporary(); }
       };
     } catch { /* Some browsers disable cross-tab messages. */ }
   }
 
+  // Migrate explicit exclusions only. Never reinterpret a rating, save,
+  // follow or previous reading history as a filter.
+  if (!get('filters')) {
+    const prior = get('rules') || [];
+    const migrated = [...prior.filter(rule => parseRule(rule)), ...(get('muted') || []).map(t => 'Hide topic ' + t)];
+    const exclusions = entries('signal:').filter(([, s]) => s.intent === 'skip')
+      .map(([, s]) => ['hidden:' + s.id, { id: s.id, title: s.title }]);
+    await change([['filters', [...new Set(migrated)]], ...exclusions]);
+  }
+
   function profile() {
     return {
-      rules: get('rules') || [], topics: get('topics') || [], muted: get('muted') || [], publishers: get('publishers') || [],
-      signals: entries('signal:').filter(pair => !expired(...pair)).map(([, item]) => item),
+      rules: get('filters') || [],
+      hidden: entries('hidden:').map(([, item]) => item),
+      opened: get('hideOpened') ? entries('opened:').filter(pair => !expired(...pair)).map(([, item]) => item) : [],
     };
   }
-  function interaction(item, patch) {
-    const key = 'signal:' + item.id;
-    const previous = get(key);
-    // Returning to something cannot extend the lifespan of an endorsement.
-    const passive = patch.opened || patch.compared;
-    const value = {
-      ...previous, id: item.id, title: item.title, publisher: item.title_source || item.source,
-      topic: window.OpenbandLineup.topicOf(item), ...patch,
-      updated_at: passive && previous ? previous.updated_at : new Date().toISOString(),
-    };
-    const active = value.intent || value.worth || value.rating || value.opened || value.saved || value.compared;
-    return [key, active ? value : undefined];
+  function identity(item) {
+    const value = { id: item.id, title: item.title };
+    if (item.articles) value.members = item.articles.map(article => article.id);
+    return value;
   }
-  function signal(item, patch) {
-    if (enabled()) return change([interaction(item, patch)]);
+  function opened(item) {
+    if (!enabled() || !get('hideOpened')) return;
+    return set('opened:' + item.id, { ...identity(item), at: Date.now() });
   }
   async function save(item, saving) {
-    const { camp_pools, ...snapshot } = item;
+    const { camp_pools, tags, ...snapshot } = item;
+    if (snapshot.articles) snapshot.articles = snapshot.articles.map(({ tags, ...article }) => article);
     if (saving && !publicItem(snapshot)) throw Error('Cannot save this item.');
-    const changes = [['save:' + item.id, saving ? { item: snapshot, saved: Date.now() } : undefined]];
-    if (enabled()) changes.push(interaction(item, { saved: saving }));
-    await change(changes);
+    await set('save:' + item.id, saving ? { item: snapshot, saved: Date.now() } : undefined);
   }
-  function classify(item) {
-    return { ...item, topic: window.OpenbandLineup.topicOf(item) };
-  }
-  function picks(stories, reads) {
-    const preferences = profile();
-    const grouped = selectEdition(stories.map(classify), preferences);
-    const covered = new Set(stories.flatMap(s => s.articles.map(a => a.id)));
-    const links = reads.filter(a => !covered.has(a.id));
-    const singles = selectEdition(links.map(classify), preferences, Date.now(), 3);
-    const originals = new Map(links.map(a => [a.id, a]));
-    return {
-      ...grouped, omitted: [...grouped.omitted, ...singles.omitted],
-      singles: singles.selected.map(a => ({ item: originals.get(a.id), reason: a.reason, depth: a.depth })),
-    };
+  const cached = new WeakMap();
+  function describe(item) {
+    if (!cached.has(item)) cached.set(item, classify(item, window.OpenbandLineup.topicOf(item)));
+    return cached.get(item);
   }
   function videoItem(video, name) {
-    return classify({ ...video, videoId: video.id, id: 'video_' + video.id, source: name });
+    return { ...video, videoId: video.id, id: 'video_' + video.id, source: name };
   }
   function filterMedia(items) {
-    const assess = evaluator(profile());
-    return items.map(item => ({ item, ...assess(item) }));
+    return filterRows(items.map(describe), enabled() ? profile() : {});
+  }
+  function clearOpened() {
+    return change([...entries('opened:'), ...entries('signal:')].map(([key]) => [key]));
   }
   function reset() {
-    return change([...entries('signal:').map(([key]) => [key, undefined]),
-      ['rules'], ['topics'], ['muted'], ['publishers'], ['welcomed'], ['openband.lineup.position.v1.personal']]);
+    const records = [...entries('hidden:'), ...entries('opened:'), ...entries('signal:')];
+    return change([...records.map(([key]) => [key]), ['filters', []], ['hideOpened'], ['rules'],
+      ['topics'], ['muted'], ['publishers'], ['welcomed'], ['openband.lineup.position.v1.personal']]);
   }
   function backup() {
     return JSON.stringify({ version: 1, records: [...data].filter(pair => !expired(...pair)) });
@@ -205,7 +214,7 @@ export async function createLocalReader({ sample = false } = {}) {
     }
   }
   return {
-    sample, topics, profile, get, set, change, enabled, signal, picks, videoItem, filterMedia, reset, backup, restore, save, validatePublic,
+    sample, topics, profile, get, set, change, enabled, identity, opened, clearOpened, describe, videoItem, filterMedia, reset, backup, restore, save, validatePublic,
     saved: () => entries('save:').map(([, value]) => value),
     persistent: () => Boolean(db),
     clear: () => change([], true),

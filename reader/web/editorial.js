@@ -122,13 +122,17 @@ window.OpenbandEditorial = (() => {
         link.href = item.url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        link.addEventListener("click", () => window.OpenbandLocal.signal(item, {opened: true}));
+        link.addEventListener("click", () => window.OpenbandLocal.opened(item));
       } else link.href = "#read/" + encodeURIComponent(item.id);
     } else {
       link.href = "https://www.youtube.com/watch?v=" + item.id;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.addEventListener("click", event => window.OpenbandWatch.showVideo(event, item));
+      link.addEventListener("click", event => {
+        window.OpenbandWatch.showVideo(event, item);
+        const local = window.OpenbandLocal;
+        if (local) local.opened(local.videoItem(item, credit));
+      });
     }
     root.replaceChildren(link);
     root.hidden = false;

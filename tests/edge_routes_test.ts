@@ -396,11 +396,16 @@ Deno.test("following, historical dates and private reading-state writes use the 
 Deno.test("anonymous reader serves only shared, validated GETs without a session", () =>
   provideServices(async () => {
     const { edition, watch } = await import("./public_fixture.js");
+    const tagged = {
+      news: { ...edition, reads: edition.reads.map(a => ({ ...a, tags: ["Space"] })),
+        stories: edition.stories.map(s => ({ ...s, articles: s.articles.map(a => ({ ...a, tags: ["NASA"] })) })) },
+      watch: { ...watch, videos: watch.videos.map(v => ({ ...v, tags: ["Prime Energy"] })) },
+    };
     const original = store.publicEdition;
     const reads: string[] = [];
     store.publicEdition = part => {
       reads.push(part);
-      return Promise.resolve(part === "news" ? edition : watch);
+      return Promise.resolve(tagged[part]);
     };
     try {
       const headers = { cookie: "__Host-daymark-access=sample.edge.access" };
@@ -412,6 +417,13 @@ Deno.test("anonymous reader serves only shared, validated GETs without a session
           assert(result.headers.get("cache-control")?.startsWith("public"));
           assert(JSON.stringify(await result.json()) === JSON.stringify(path === "edition" ? edition : watch));
         }
+        const request = new Request(url, { headers: { ...headers, "X-Openband-Tags": "1" } });
+        const result = await onRequest({ request, env });
+        assert(result.headers.get("x-openband-tags") === "1");
+        assert(result.headers.get("cache-control")?.startsWith("private"));
+        assert(result.headers.get("vary")?.toLowerCase().includes("x-openband-tags"));
+        assert(!result.headers.has("set-cookie"));
+        assert(JSON.stringify(await result.json()) === JSON.stringify(path === "edition" ? tagged.news : tagged.watch));
         const post = new Request(url, { method: "POST", headers: { origin: pages, "content-type": "application/json" }, body: "{}" });
         assert((await onRequest({ request: post, env })).status === 401);
       }
@@ -421,7 +433,7 @@ Deno.test("anonymous reader serves only shared, validated GETs without a session
         const result = await onRequest({ request: new Request(pages + "/api/" + path), env });
         assert(result.status === 401 && result.headers.get("cache-control") === "no-store", path);
       }
-      assert(reads.join(",") === "news,news,watch,watch");
+      assert(reads.join(",") === "news,news,news,watch,watch,watch");
       const direct = await handle(new Request(service + "/daymark/api/public/edition"));
       assert(direct.status === 401);
     } finally {

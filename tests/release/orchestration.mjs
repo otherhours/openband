@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const deploy = fileURLToPath(new URL('../../scripts/ci/deploy.sh', import.meta.url));
-const stages = ['accept', 'target', 'upload-preview', 'check-preview', 'migrate', 'publish-reader', 'edge', 'check-backend',
+const stages = ['accept', 'target', 'upload-preview', 'check-preview', 'migrate', 'edge', 'publish-reader', 'check-backend',
   'accept', 'upload-production', 'check-production'];
 
 function fixture(t) {

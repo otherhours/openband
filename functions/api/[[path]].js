@@ -109,6 +109,7 @@ export async function onRequest({ request, env }) {
   if (origin === incoming.origin) headers.set('Origin', origin);
   const shared = request.method === 'GET' && !incoming.search &&
     (incoming.pathname === '/api/public/edition' || incoming.pathname === '/api/public/watch');
+  if (shared && request.headers.get('x-openband-tags') === '1') headers.set('x-openband-tags', '1');
   const cookies = shared ? '' : sessionCookieHeader(request.headers);
   if (cookies) headers.set('Cookie', cookies);
   if (body) headers.set('Content-Type', 'application/json');
@@ -141,7 +142,13 @@ export async function onRequest({ request, env }) {
   const retryAfter = result.headers.get('Retry-After');
   if (retryAfter) outgoing.set('Retry-After', retryAfter);
   if (shared && result.status === 200) {
-    outgoing.set('Cache-Control', 'public, max-age=60, s-maxage=300');
+    // Edge caches can ignore arbitrary Vary values. Never share a tagged
+    // response with a legacy client whose schema rejects the new field.
+    if (headers.has('x-openband-tags')) {
+      outgoing.set('Cache-Control', 'private, max-age=60');
+      if (result.headers.get('x-openband-tags') === '1') outgoing.set('X-Openband-Tags', '1');
+    } else outgoing.set('Cache-Control', 'public, max-age=60, s-maxage=300');
+    outgoing.append('Vary', 'X-Openband-Tags');
   }
   for (const cookie of shared ? [] : setCookies(result.headers).filter(isSessionCookie)) {
     outgoing.append('Set-Cookie', cookie);

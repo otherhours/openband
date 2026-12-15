@@ -45,7 +45,7 @@
     const openReader = node('a', 'desk-open', 'Open in reader');
     openReader.href = '#read/' + encodeURIComponent(article.id);
     if (window.OpenbandLocal) {
-      link.addEventListener('click', () => window.OpenbandLocal.signal(article, { opened: true }));
+      link.addEventListener('click', () => window.OpenbandLocal.opened(article));
     } else preview.append(openReader);
     preview.append(window.OpenbandSaves.button(article), link);
     if (window.OpenbandLocal) preview.append(window.OpenbandLocal.feedback(article));

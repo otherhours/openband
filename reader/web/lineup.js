@@ -152,7 +152,7 @@ window.OpenbandLineup = (() => {
     });
   }
 
-  function mount(root, { personal = false, stories, refresh, generated, filtered, getStory, getFollowupCatalog, canRemove, onRemove, onOpenArticle, onAdvance, distribution, blindspotPreview }) {
+  function mount(root, { stories, generated, filtered, getStory, getFollowupCatalog, canRemove, onRemove, onOpenArticle, onAdvance, distribution, blindspotPreview }) {
     if (!stories.length) {
       const message = node("p", "empty", filtered ? "You’ve completed all stories matching these filters." : "You’re caught up on this lineup.");
       message.setAttribute("role", "status");
@@ -161,7 +161,7 @@ window.OpenbandLineup = (() => {
       return;
     }
     const edition = editionDay(generated);
-    const key = personal ? POSITION_KEY + ".personal" : filtered ? POSITION_KEY + ".filtered" : POSITION_KEY;
+    const key = filtered ? POSITION_KEY + ".filtered" : POSITION_KEY;
     const saved = readPosition(edition, key);
     const highlights = filtered ? stories : selectHighlights(stories);
     const hasMore = stories.length > highlights.length;
@@ -192,7 +192,6 @@ window.OpenbandLineup = (() => {
     }
     transport.append(position, previous, next);
     heading.append(headingTitle, transport);
-    heading.hidden = personal;
 
     const layout = node("div", "lineup-layout");
     const feature = node("article", "lineup-feature");
@@ -236,21 +235,19 @@ window.OpenbandLineup = (() => {
     const followup = node("div", "lineup-followup");
     followup.hidden = true;
     const feedback = node("div");
-    const reason = node("p", "pick-reason");
-    reason.hidden = !personal;
-    body.append(reason, credit, title, alternate);
+    body.append(credit, title, alternate);
     if (local) body.append(actions, preview, ratings);
     else body.append(preview, actions);
     body.append(feedback, followup);
     feature.append(art, body);
 
     const index = node("section", "lineup-index");
-    if (stories.length === 1 && (!local || personal || filtered)) {
+    if (stories.length === 1 && (!local || filtered)) {
       index.hidden = true;
       layout.classList.add("is-single");
     }
     index.setAttribute("aria-label", "Stories in this set");
-    if (local && stories.length > 1 && !personal) {
+    if (local && stories.length > 1) {
       index.tabIndex = -1;
       const jump = button("lineup-jump", "View list", () => {
         index.focus({ preventScroll: true });
@@ -280,7 +277,7 @@ window.OpenbandLineup = (() => {
     index.append(indexHead, rows, browse);
     const complete = button("lineup-complete", "", completeSet);
     let blindspot;
-    if (local && !personal && !filtered) {
+    if (local && !filtered) {
       const blindspots = node("a", "lineup-blindspots", "Explore coverage gaps in Blindspots →");
       blindspots.href = "#blindspots";
       index.append(complete);
@@ -326,8 +323,7 @@ window.OpenbandLineup = (() => {
       preview.textContent = window.OpenbandLocal
         ? window.OpenbandCoverage.coverageBrief(sequence[current])
         : brief || excerpt(article);
-      preview.hidden = !preview.textContent || (personal && sequence[current].depth === "Headline only");
-      if (personal && sequence[current].depth === "Headline only") alternate.hidden = true;
+      preview.hidden = !preview.textContent;
       flip.hidden = articles.length < 2;
     }
 
@@ -368,7 +364,7 @@ window.OpenbandLineup = (() => {
         headingTitle.textContent = filtered ? "Filtered stories" : browsing ? "Full edition" : picksTitle;
         const first = group * SET_SIZE;
         const last = Math.min(first + SET_SIZE, sequence.length);
-        setLabel.textContent = personal ? "Your selection" : browsing ? "Stories " + (first + 1) + "–" + last : "In the lineup";
+        setLabel.textContent = browsing ? "Stories " + (first + 1) + "–" + last : "In the lineup";
         previous.hidden = group === 0;
         browse.textContent = browsing ? "Back to " + picksTitle.toLowerCase() : "Browse all " + stories.length + " stories";
         if (local) {
@@ -419,11 +415,7 @@ window.OpenbandLineup = (() => {
       drawSet();
       if (remember) rememberPosition(story);
       if (distribution) ratings.replaceChildren(distribution(story));
-      if (personal) {
-        reason.textContent = story.depth + " · " + story.reason;
-        ratings.hidden = story.depth === "Headline only";
-      }
-      if (window.OpenbandLocal) feedback.replaceChildren(window.OpenbandLocal.feedback(story, refresh));
+      if (window.OpenbandLocal) feedback.replaceChildren(window.OpenbandLocal.feedback(story));
       cover.dataset.art = art.dataset.art = topicOf(story);
       compare.href = "#compare/" + encodeURIComponent(story.id);
       saveSlot.replaceChildren(window.OpenbandSaves.button(story, () => getStory(story.id)));
@@ -432,7 +424,7 @@ window.OpenbandLineup = (() => {
       variant = 0;
       articles = variants(story);
       drawArticle();
-      const catalog = personal && story.depth === "Headline only" ? null : getFollowupCatalog();
+      const catalog = getFollowupCatalog();
       window.OpenbandEditorial.renderFollowup(followup, story, catalog);
       try {
         const detail = await getStory(story.id);

@@ -1,4 +1,4 @@
-import source from '../../supabase/functions/daymark/story-picks.js?raw';
+import source from '../../supabase/functions/daymark/filters.js?raw';
 
 export function GET() {
   return new Response(source, {

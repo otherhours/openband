@@ -1,3 +1,5 @@
+import catalog from './subjects.json' with { type: 'json' };
+
 // Closed shapes at both publication and anonymous delivery. A new field in
 // the private reader must never implicitly become part of the public API.
 const text = v => typeof v === "string" && v.length <= 600;
@@ -24,7 +26,10 @@ const camps = shape({left: optional(number), center: optional(number), right: op
 const bar = shape({left: number, lean_left: number, center: number, lean_right: number,
   right: number, unrated: number});
 const id = value => typeof value === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(value);
+const tags = optional(v => Array.isArray(v) && v.length <= 12 &&
+  v.every(label => typeof label === "string" && Object.hasOwn(catalog, label)));
 const article = shape({
+  tags,
   id, title: text, url: link, source_id: text, source: text, published: optional(date),
   lean_slug: optional(text), lean_label: optional(text),
 });
@@ -52,7 +57,7 @@ const news = shape({
 const channel = v => typeof v === "string" && /^UC[\w-]{22}$/.test(v);
 const watch = shape({
   channels: list(shape({id: channel, name: text, handle: optional(text)}), 1),
-  videos: list(shape({id: v => typeof v === "string" && /^[\w-]{11}$/.test(v),
+  videos: list(shape({tags, id: v => typeof v === "string" && /^[\w-]{11}$/.test(v),
     title: text, channel_id: channel, published: date, duration_seconds: optional(number),
     thumbnail: v => typeof v === "string" && /^https:\/\/i\.ytimg\.com\/vi\/[\w-]{11}\/mqdefault\.jpg$/.test(v)}), 1),
   stale_channels: list(channel),
@@ -62,4 +67,12 @@ export function validatePublic(part, data) {
   if (!(part === "news" ? news : watch)(data)) {
     throw Error("Invalid public " + part + " edition. Refusing to share this payload.");
   }
+}
+
+// The old reader has a closed schema and must keep working during rollout.
+export function withoutTags(part, data) {
+  const strip = ({ tags, ...item }) => item;
+  if (part === "watch") return { ...data, videos: data.videos.map(strip) };
+  return { ...data, reads: data.reads.map(strip),
+    stories: data.stories.map(s => ({ ...s, articles: s.articles.map(strip) })) };
 }
