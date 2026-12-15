@@ -893,11 +893,13 @@ async function openDeepRead(id) {
   readerReady(heading);
 }
 
-async function openStory(id, compare, articleId) {
+async function openStory(id, compare, articleId, snapshot) {
   const revision = ++readerRevision;
-  const story = await Data.story(id) || await window.OpenbandSaves.story(id);
+  const story = snapshot ? await window.OpenbandSaves.story(id)
+    : await Data.story(id) || await window.OpenbandSaves.story(id);
   if (revision !== readerRevision) return;
-  if (!story || !Array.isArray(story.articles)) return showReadingError("This story is no longer in the edition.");
+  if (!story || !Array.isArray(story.articles)) return showReadingError(snapshot
+    ? "This saved copy isn’t in this browser." : "This story is no longer in the edition.");
   const encodedId = encodeURIComponent(id);
   const count = story.outlet_count;
   const outlets = count + (count === 1 ? " outlet" : " outlets");
@@ -905,7 +907,9 @@ async function openStory(id, compare, articleId) {
     local.signal(story, compare ? {compared: true} : {opened: true});
     const selected = story.articles.find(article => article.id === articleId) ||
       story.articles.find(article => article.title === story.title) || story.articles[0];
-    const heading = readerHeader("compare", selected.title, "Coverage from " + outlets);
+    const savedDate = snapshot && readerDate(new Date(local.get("save:" + id)?.saved));
+    const heading = readerHeader("compare", selected.title, savedDate
+      ? "Saved on " + savedDate + " · " + outlets : "Coverage from " + outlets);
     document.getElementById("reader-tools").appendChild(window.OpenbandSaves.button(story));
     const coverage = el("div", "reader-comparison");
     appendCoverage(coverage, story, selected, heading);
@@ -1587,6 +1591,7 @@ async function loadNews() {
     state.meta = Data.bundle.meta;
     followupCatalog = null;
     updateChrome();
+    window.OpenbandSaves.setEdition(Data.bundle);
   } catch {
     $("#freshness").textContent = previous ? "Couldn’t update. Showing the last loaded edition." : "News unavailable";
     if (previous) $(".tools").open = true;
@@ -1717,6 +1722,7 @@ function navigate(view) {
 }
 
 const readingSections = new Set(["#story", "#compare", "#read"]);
+if (local) readingSections.add("#snapshot");
 
 function readingRoute(fragment) {
   if (typeof fragment !== "string" || !fragment.startsWith("#")) return null;
@@ -1820,9 +1826,10 @@ function route() {
   const reading = readingRoute(location.hash);
   enterVisit();
   if (reading) {
-    const section = visit.entry.section || (reading.kind === "read" ? "reads" : "stories");
+    const snapshot = reading.kind === "snapshot";
+    const section = visit.entry.section || (snapshot ? "saved" : reading.kind === "read" ? "reads" : "stories");
     if (state.rendered !== section) show(section);
-    if (local && !Data.bundle && !local.get("save:" + reading.id)) {
+    if (local && !snapshot && !Data.bundle && !local.get("save:" + reading.id)) {
       readerRevision++;
       main.hidden = false;
       page.hidden = true;
@@ -1835,12 +1842,12 @@ function route() {
     page.setAttribute("aria-busy", "true");
     $(".skip-link").setAttribute("href", "#story-page");
     const parent = readingRoute(visit.entry.parent);
-    const label = parent ? {story: "story", read: "article", compare: "comparison"}[parent.kind] : destinations[section] || "lineup";
+    const label = parent ? {story: "story", read: "article", compare: "comparison", snapshot: "saved copy"}[parent.kind] : destinations[section] || "lineup";
     ($("#reader-back [data-reader-back-label]") || $("#reader-back")).textContent = "Back to " + label;
     $("#reader-tools").replaceChildren();
     $("#reader-content").replaceChildren(loading("Opening story…"));
     window.scrollTo(0, 0);
-    const pending = reading.kind === "read" ? openDeepRead(reading.id) : openStory(reading.id, reading.kind === "compare", reading.article);
+    const pending = reading.kind === "read" ? openDeepRead(reading.id) : openStory(reading.id, reading.kind === "compare", reading.article, snapshot);
     const revision = readerRevision;
     pending.catch(() => {
       if (revision === readerRevision) showReadingError("The reader couldn’t load this story.", true);

@@ -113,5 +113,51 @@ window.OpenbandCoverage = (() => {
     return [...articles].sort((a, b) => stamp(a) - stamp(b));
   }
 
-  return {chronology, compare, distinctWords, blindspotEvidence, coverageBrief};
+  // Build once for a visit to Saved. A story ID is derived from one member
+  // and can change or be reused as feeds rotate. Match retained reports only.
+  function savedChanges(edition) {
+    const generated = Date.parse(edition.meta.generated);
+    const reports = new Map();
+    const ids = new Set();
+    const ambiguous = new Set();
+    for (const story of edition.stories) {
+      if (ids.has(story.id)) ambiguous.add(story.id);
+      ids.add(story.id);
+      const sources = new Set();
+      for (const article of story.articles) {
+        if (!article.source_id || sources.has(article.source_id)) ambiguous.add(story.id);
+        sources.add(article.source_id);
+        reports.set(article.id, reports.has(article.id) ? null : {article, story});
+      }
+    }
+
+    return ({item, saved}) => {
+      if (!item.articles || !(generated > saved)) return null;
+      const sources = new Set();
+      const urls = new Set();
+      const revisions = [];
+      let story;
+      for (const before of item.articles) {
+        if (!before.source_id || sources.has(before.source_id)) return null;
+        sources.add(before.source_id);
+        const match = reports.get(before.id);
+        if (match === undefined) continue;
+        // Abstain on conflicting IDs, reused URLs or a split across groups.
+        if (!match || ambiguous.has(match.story.id) || (story && story !== match.story)) return null;
+        const after = match.article;
+        if (before.source_id !== after.source_id || before.url !== after.url) return null;
+        // Same six-day window as the news grouper when both dates are known.
+        if (Math.abs(Date.parse(before.published) - Date.parse(after.published)) > 6 * 86400000) return null;
+        story = match.story;
+        urls.add(before.url);
+        if (wording(before.title) !== wording(after.title)) revisions.push({before, after});
+      }
+      if (urls.size < 2) return null;
+      const additions = story.articles.filter(article => !sources.has(article.source_id));
+      if (!revisions.length && !additions.length) return null;
+      return {story, matches: urls.size, revisions, additions};
+    };
+  }
+
+  return {chronology, compare, distinctWords, blindspotEvidence, coverageBrief, savedChanges};
 })();
