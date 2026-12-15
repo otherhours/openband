@@ -82,8 +82,40 @@ window.OpenbandLineup = (() => {
     } catch (_) { return null; }
   }
 
+  // Keep the main cues first so a specialist word does not displace a
+  // recognizable lead topic. No outlet or rating carries a topic preference.
+  const additionalCues = [
+    ["technology", /\b(android|smartphones?|smartwatch(?:es)?|laptops?|playstation|nintendo|xbox|samsung|macbook|cybersecurity|data breach|ransomware|semiconductors|microchips?)\b/i],
+    ["science", /\b(cancer|dementia|patients?|hospitals?|epidemic|measles|malaria|infections?|vaccines|diseases?|flu|hepatitis|coronavirus|asteroids?|lunar|eclipse|dinosaur\w*|telescope\w*)\b/i],
+    ["business", /\b(earnings|profits?|ipo|gdp|unemployment|jobless|mortgages?|quarterly revenue|stock trading|stock futures|stockholders?|shareholders?|retailers?|lenders?|manufacturing|interest rates?|central bank|banknotes?|eurozone)\b/i],
+    ["culture", /\b(actors?|actress(?:es)?|singers?|guitarists?|musicians?|drummer|filmmakers?|premiere|hollywood|broadway|grammys?|emmys|screenplay|box office|netflix|nfl|nba|mlb|nhl|olympics|tennis|baseball)\b/i],
+  ];
+
+  function headlineTopic(title) {
+    return topics.find(([, regex]) => regex.test(title))?.[0] ||
+      additionalCues.find(([, regex]) => regex.test(title))?.[0];
+  }
+
   function topicOf(story) {
-    return topics.find(([, regex]) => regex.test(story.title))?.[0] || "general";
+    const primary = headlineTopic(story.title);
+    if (primary || !story.articles) return primary || "general";
+    const sources = new Set();
+    const wording = text => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const headlines = new Set([wording(story.title)]);
+    const votes = new Map();
+    for (const article of story.articles) {
+      if (!article.source_id || !article.title || sources.has(article.source_id)) continue;
+      sources.add(article.source_id);
+      const key = wording(article.title);
+      if (!key || headlines.has(key)) continue;
+      headlines.add(key);
+      const topic = headlineTopic(article.title);
+      if (topic) votes.set(topic, (votes.get(topic) || 0) + 1);
+    }
+    for (const [topic, votesFor] of votes) {
+      if (votesFor >= 2 && votesFor > headlines.size / 2) return topic;
+    }
+    return "general";
   }
 
   // Keep the strongest lead, then select the best ranked story from each
