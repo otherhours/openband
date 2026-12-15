@@ -164,6 +164,18 @@ build-pages:
     paths: [dist/, .ci/build.json]
     expire_in: 2 weeks
 
+verify-filter-benchmark:
+  rules: *software_checks
+  stage: test
+  dependencies: [build-pages]
+  script:
+    - node --test tests/filter-benchmark/check-score.mjs
+    - node tests/filter-benchmark/run.mjs
+  artifacts:
+    when: always
+    paths: [.ci/filter-benchmark/]
+    expire_in: 2 weeks
+
 verify-reading:
   rules: *software_checks
   stage: test

@@ -93,3 +93,17 @@ class PublicEditionTests(unittest.TestCase):
         self.assertEqual(parsed["videos"][0]["duration_seconds"], 1800)
         self.assertEqual(parsed["videos"][0]["tags"], ["Prime Energy"])
         self.assertNotIn("Secret", json.dumps(parsed))
+
+    def test_labels_stop_at_public_description_and_count_limits(self):
+        def project(summary):
+            return public_edition.headline({"title": "Unidentified product", "summary": summary})
+
+        label = "Prime Energy"
+        prefix = "x" * (1500 - len(label) - 1) + " "
+        self.assertEqual(project(prefix + label)["tags"], [label, "Energy drinks"])
+        self.assertNotIn("tags", project("x" + prefix + label))
+        many = project("NASA Wimbledon Bitcoin Ethereum ChatGPT Logan Paul KSI Jake Paul "
+                       "Elon Musk Taylor Swift MrBeast Google Microsoft Cloudflare")
+        self.assertEqual(len(many["tags"]), 12)
+        self.assertEqual(len(set(many["tags"])), 12)
+        self.assertEqual(set(many), {"title", "tags"})

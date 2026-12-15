@@ -76,6 +76,65 @@ function relevanceFixture() {
   return { news: { ...edition, stories, reads }, watch: { ...watch, videos } };
 }
 
+// A backup made before My edition has explicit mutes and skips alongside
+// old engagement. Import via the same UI as a real browser migration.
+async function checkFilterStorage(page, origin, api, restore) {
+  const signal = (i, action) => {
+    const {id, title, title_source} = edition.stories[i];
+    return ['signal:' + id, {id, title, publisher:title_source, topic:'general',
+      updated_at:new Date().toISOString(), ...action}];
+  };
+  const opened = (i, days) => {
+    const {id, title} = edition.stories[i];
+    return ['opened:' + id, {id, title, at:Date.now() - days * 86400000}];
+  };
+  const legacy = {version:1, records:[
+    ['rules', ['Hide Microsoft', 'Prefer technology']], ['muted', ['science']],
+    signal(2, {intent:'skip'}), signal(3, {rating:-1}), signal(5, {opened:true}),
+    ['hideOpened', true], opened(1, 91), opened(7, 89),
+  ]};
+  await page.goto(origin + '/app#personalization');
+  page.once('dialog', dialog => dialog.accept());
+  await Promise.all([page.waitForEvent('load'), restore(Buffer.from(JSON.stringify(legacy)))]);
+  const button = name => page.getByRole('button', {name, exact:true});
+  await button('Edit Hide Microsoft').waitFor();
+  await button('Edit Hide topic science').waitFor();
+  assert.equal(await page.locator('.rule-editor li').count(), 2);
+  const errors = [];
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(6000);
+  other.on('pageerror', error => errors.push(error.message));
+  try {
+    await other.route(origin + '/api/**', api);
+    await other.goto(origin + '/app');
+    const view = other.getByRole('combobox', {name:'Filter view'});
+    const headline = i => other.locator('.edition-entry h2 a').filter({hasText:edition.stories[i].title});
+    for (const i of [1, 3, 5, 9]) await headline(i).waitFor();
+    await view.selectOption('hidden');
+    for (const i of [0, 2, 4, 7]) await headline(i).waitFor();
+    await view.selectOption('filtered');
+    const input = page.getByRole('textbox', {name:'Filter rule'});
+    await input.fill('Hide Apple');
+    await input.press('Enter');
+    await button('Edit Hide Apple').waitFor();
+    await headline(9).waitFor({state:'detached'});
+    await other.reload();
+    await view.selectOption('hidden');
+    await headline(9).waitFor();
+    await button('Remove Hide Apple').click();
+    await headline(9).waitFor({state:'detached'});
+    await view.selectOption('filtered');
+    await headline(9).waitFor();
+    await button('Remove Hide topic science').click();
+    await headline(0).waitFor();
+    await other.reload();
+    await headline(0).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await other.close();
+  }
+}
+
 export async function checkPublic(page, origin, width) {
   const requests = [];
   const sample = relevanceFixture();
@@ -440,6 +499,11 @@ export async function checkPublic(page, origin, width) {
     await page.getByRole('heading', {name: 'Manage filters'}).waitFor();
     await menu('Saved articles');
     await page.getByRole('link', {name: storyTitle, exact: true}).waitFor();
+    if (width === 1280) {
+      current = edition;
+      currentWatch = watch;
+      await checkFilterStorage(page, origin, api, restore);
+    }
     if (width === 390) {
       // Storage restrictions must never prevent a new visitor from reading.
       await page.addInitScript(() => {

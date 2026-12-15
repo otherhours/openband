@@ -48,3 +48,7 @@ Pause with **Apply my filters**, restore individual entries, clear opening histo
 The closed public schema allows up to 12 catalog labels per article or upload. Raw descriptions stay out of the public payload. The anonymous API returns labels only with `X-Openband-Tags: 1`. The proxy strips cookies and uses private caching for that response. Older clients receive the original shape. The [release job](../scripts/ci/deploy.sh) deploys the compatible handler before publishing labeled data. Scheduled publication checks the live capability header first. Keep the compatible handler during a Pages rollback. Rolling back the handler itself requires restoring an untagged public snapshot first.
 
 Run `node --test tests/filters_test.js` and `python3 -m unittest discover -s reader` for matching and feed projection. The [browser checks](../scripts/ci/check-public.mjs) cover multi-select exclusions, undo, rule previews, independent feed outages, persistence, backup validation and access to the shared edition. See the [repository guide](../README.md) for build and release checks.
+
+## Measuring filter quality
+
+Run `npm run benchmark:filters` with the repository dependencies installed. See the [benchmark guide](../tests/filter-benchmark/README.md) for the labeled examples, known misses, consistency checks and 10,000-story workload. The release check compares individual decisions as well as overall error rates.

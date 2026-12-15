@@ -105,10 +105,11 @@ const browser = await chromium.launch();
 try {
   await mkdir('reading-checks', { recursive: true });
   for (const width of [1280, 390]) {
-    const page = await browser.newPage({ viewport: { width, height: 850 } });
+    const context = await browser.newContext({ viewport: { width, height: 850 } });
+    const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/*', async route => {
+    await context.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (url.pathname.startsWith('/api/')) {
@@ -259,7 +260,7 @@ try {
     await queue.waitFor();
     if (resumedStory) assert.equal(await activeStory.getAttribute('href'), resumedStory);
     assert.deepEqual(errors, []);
-    await page.close();
+    await context.close();
   }
   const offline = await browser.newPage();
   const external = [];

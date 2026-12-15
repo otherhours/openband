@@ -12,7 +12,7 @@ Openband is a daily news and video reader by Otherhours. [Read & Watch](https://
 
 Open **Does this matter to me?** on a story, article or video. Hide only that item, or choose several subjects to exclude now and in future editions. **Keep it** closes the question without changing any filters.
 
-In **Menu → Manage filters**, browse subjects and outlets or type a rule such as “Hide Prime Energy OR Logan Paul”. Check the match counts and examples before adding it. Edit, remove, pause or reset filters at any time. A reset keeps saves and creator choices. See [filter examples and limits](docs/relevance.md).
+In **Menu → Manage filters**, browse subjects and outlets or type a rule such as “Hide Prime Energy OR Logan Paul”. Check the match counts and examples before adding it. Edit, remove, pause or reset filters at any time. A reset keeps saves and creator choices. See [filter examples and limits](docs/relevance.md) and the [filter quality benchmark](tests/filter-benchmark/README.md).
 
 The [discovery notes](docs/discovery.md) explain how Openband links editions, estimates topics and tests story grouping.
 

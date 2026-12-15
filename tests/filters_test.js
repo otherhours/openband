@@ -113,3 +113,19 @@ test('incomplete or unsupported instructions cannot activate a rule', () => {
   assert.ok(validRules(['I don’t care about Logan Paul', 'Hide topic "News and Views"']));
   assert.equal(validRules(Array(501).fill('Hide x')), false);
 });
+
+test('rule boundaries, unknown exceptions and overlapping exclusions stay explicit', () => {
+  const limit = 'Hide ' + 'x'.repeat(235);
+  assert.equal(limit.length, 240);
+  assert.ok(parseRule(limit));
+  assert.equal(parseRule(limit + 'x'), null);
+  assert.ok(validRules(Array.from({length:500}, (_, i) => 'Hide phrase "brand ' + i + '"')));
+  const unknown = video('Prime Hydration review');
+  const conditional = 'Hide Prime Energy unless videos over 20 minutes';
+  assert.equal(hidden(unknown, conditional), false);
+  assert.equal(hidden(unknown, 'Hide Prime Energy unless NOT videos over 20 minutes'), false);
+  assert.deepEqual(assess(unknown, conditional, 'Hide creator Field trips', 'Hide videos with unknown length').reasons,
+    ['Hide creator Field trips', 'Hide videos with unknown length']);
+  assert.equal(hidden(video(unknown.title, {duration_seconds:1200}), conditional), true);
+  assert.equal(hidden(video(unknown.title, {duration_seconds:1201}), conditional), false);
+});
