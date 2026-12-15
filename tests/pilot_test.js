@@ -20,6 +20,14 @@ Deno.test('the historical dates preserve their sources and include a full-length
 });
 
 Deno.test('sample follows stay quiet until a later edition, with no future history leaking into the archive', async () => {
+  // Deno can persist localStorage between runs. Start each simulated reader
+  // in a fresh profile without touching any existing saved sample progress.
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const data = new Map();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+  } });
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
   Object.defineProperty(globalThis,'location',{configurable:true,value:{search:'?demo=1'}});
   try {
@@ -33,6 +41,8 @@ Deno.test('sample follows stay quiet until a later edition, with no future histo
     const past = await api('threads/1?through=2022-09-27');
     assert.deepEqual(past.developments.map(d=>d.story_id),[11]);
   } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
     if (previous) Object.defineProperty(globalThis, 'location', previous);
     else delete globalThis.location;
   }

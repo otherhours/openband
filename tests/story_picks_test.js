@@ -68,3 +68,26 @@ test('a changed scale or spelled-out number can distinguish a follow-up', () => 
     assert.equal(pickStories([next], { signals: [prior] }, now).length, 1);
   }
 });
+
+test('two interest profiles retain changed details without resurfacing punctuation or case variants', () => {
+  const measures = { changes: 0, repeats: 0, topics: 0, publishers: 0 };
+  for (let value = 1; value <= 20; value++) {
+    const subject = value % 2 ? 'Council' : 'Board';
+    const title = subject + ' will raise transit fares by ' + value + ' percent';
+    const topics = ['city', 'city', 'city', 'city', 'science', 'culture', 'markets', 'sports'];
+    const pool = [
+      title.replace(String(value), String(value + 1)), title.replace('will', 'will not'),
+      title + '.', title.toUpperCase(), 'Ocean scientists chart reef', 'Museum acquires rare landscape',
+      'Traders survey oil market', 'Athletes return for training',
+    ].map((headline, j) => story(String(j), topics[j], 'Outlet ' + j, headline));
+    const picks = pickStories(pool, {
+      topics: value % 2 ? ['city'] : ['science'],
+      signals: [{ id: 'old', title, opened: true, updated_at: new Date(now).toISOString() }],
+    }, now);
+    measures.changes += picks.filter(item => ['0', '1'].includes(item.id)).length;
+    measures.repeats += picks.filter(item => ['2', '3'].includes(item.id)).length;
+    measures.topics += new Set(picks.map(item => item.topic)).size;
+    measures.publishers += new Set(picks.map(item => item.title_source)).size;
+  }
+  assert.deepEqual(measures, { changes: 40, repeats: 0, topics: 100, publishers: 120 });
+});
