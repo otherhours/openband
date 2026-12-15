@@ -61,7 +61,7 @@ if (owner && typeof BroadcastChannel !== 'undefined') {
 const classic = ['signin', 'demo', 'page', 'article', 'story', 'date', 'view'].some(key => query.has(key));
 if (location.pathname === '/' && (owner || classic)) {
   location.replace('/app' + location.search + location.hash);
-} else if (location.pathname === '/' && /^#guide$/.test(location.hash)) {
+} else if (location.pathname === '/' && ['#guide'].includes(location.hash)) {
   location.replace('/about#guide');
 } else {
   openReader();
