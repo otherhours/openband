@@ -2,9 +2,76 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { edition, watch } from '../../tests/public_fixture.js';
 
+async function checkRelevance(page, width, checkWidth) {
+  const rule = 'Hide Prime Energy unless business implications';
+  const input = page.getByRole('textbox', { name: 'Preference rule' });
+  const button = name => page.getByRole('button', { name, exact: true });
+  await input.fill(rule);
+  await page.getByText(/1 grouped story affected/).waitFor();
+  await input.press('Enter');
+  await button('Edit ' + rule).click();
+  await input.fill('Hide Prime Energy');
+  await button('Save changes').click();
+  await button('Edit Hide Prime Energy').click();
+  await input.fill(rule);
+  await input.press('Enter');
+  await input.fill('I use GitLab');
+  await input.press('Enter');
+  await button('Remove I use GitLab').click();
+  await input.fill('Only show major developments in science');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: 'reading-checks/rules-' + width + '.png', fullPage: true });
+  await checkWidth();
+  await page.locator('a[data-view="for-you"]').click();
+  const outside = page.locator('.selection-audit');
+  await outside.locator('summary').click();
+  await outside.getByRole('searchbox').fill('Prime Energy');
+  await outside.getByText('The downfall of Prime Energy', { exact: true }).waitFor();
+  const single = page.locator('.individual-links article');
+  await single.getByText('How Prime Energy lost distribution revenue').waitFor();
+  await single.getByRole('button', { name: 'Save article' }).click();
+  await single.getByRole('button', { name: 'Remove saved article' }).waitFor();
+  await single.locator('.tune summary').click();
+  await single.getByRole('button', { name: 'Just curious' }).click();
+  await single.getByText(/won’t train/).waitFor();
+  await checkWidth();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: 'reading-checks/relevance-' + width + '.png', fullPage: true });
+  await button('Watch').click();
+  await page.getByText('The economics of Prime Energy', { exact: true }).waitFor();
+  assert.equal(await page.locator('.ob-video').count(), 1);
+  await page.locator('.ob-watch .selection-audit summary').click();
+  await page.locator('.ob-watch .selection-audit').getByText('The downfall of Prime Energy').waitFor();
+  await page.locator('.video-pick summary').click();
+  await button('Worth it').click();
+  await button('Just curious').click();
+  assert.equal(await button('Worth it').getAttribute('aria-pressed'), 'false');
+  await button('Not worth it').click();
+  assert.equal(await button('Just curious').getAttribute('aria-pressed'), 'false');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: 'reading-checks/attention-' + width + '.png', fullPage: true });
+  await button('Refresh videos').click();
+  await page.getByText(/All videos are filtered/).waitFor();
+  await page.locator('.ob-watch .selection-audit summary').click();
+  await page.getByText(/wasn’t worth your time/).waitFor();
+  await checkWidth();
+}
+
+function relevanceFixture() {
+  const article = edition.reads[0];
+  const last = edition.stories.at(-1);
+  const title = 'The downfall of Prime Energy';
+  const stories = [...edition.stories.slice(0, -1), { ...last, title, articles: last.articles.map(a => ({ ...a, title })) }];
+  const reads = [{ ...article, id: 'revenue', title: 'How Prime Energy lost distribution revenue', url: 'https://example.org/revenue' }];
+  const video = watch.videos[0];
+  const videos = [{ ...video, title, duration_seconds: 1800 }, { ...video, id: 'Ab12Cd34Ef6', title: 'The economics of Prime Energy' }];
+  return { news: { ...edition, stories, reads }, watch: { ...watch, videos } };
+}
+
 export async function checkPublic(page, origin, width) {
   const requests = [];
-  let current = edition;
+  const sample = relevanceFixture();
+  let current = sample.news, currentWatch = sample.watch;
   let failNews = false, failWatch = false, holdNews;
   const api = async route => {
     const req = route.request();
@@ -15,7 +82,7 @@ export async function checkPublic(page, origin, width) {
       return route.fulfill(failNews ? {status: 503} : {json: current});
     }
     if (path === '/api/public/watch' && failWatch) return route.fulfill({status: 503});
-    if (path === '/api/public/watch') return route.fulfill({json: watch});
+    if (path === '/api/public/watch') return route.fulfill({json: currentWatch});
     return route.fulfill({status: 401, json: {error: 'Private'}});
   };
   const button = name => page.getByRole('button', {name, exact: true});
@@ -77,6 +144,9 @@ export async function checkPublic(page, origin, width) {
     await button('Skip for now').click();
     await menu('Personalization');
     assert.equal(await page.locator('[data-interest="topics/science"]').getAttribute('aria-pressed'), 'false');
+    await checkRelevance(page, width, checkWidth);
+    current = edition;
+    currentWatch = watch;
     await page.getByRole('link', {name: 'Exit sample'}).click();
     await button('Save story').waitFor();
     await page.goto(origin);
@@ -311,6 +381,10 @@ export async function checkPublic(page, origin, width) {
     await page.getByRole('heading', {name: 'Personalization'}).waitFor();
     await checkWidth();
     await page.screenshot({path: 'reading-checks/public-settings-' + width + '.png', fullPage: true});
+    const input = page.getByRole('textbox', { name: 'Preference rule' });
+    await input.fill('Hide videos over 25 minutes');
+    await input.press('Enter');
+    await button('Edit Hide videos over 25 minutes').waitFor();
     const exporting = page.waitForEvent('download');
     await button('Export data').click();
     const backup = await readFile(await (await exporting).path());
@@ -331,6 +405,10 @@ export async function checkPublic(page, origin, width) {
     await menu('Personalization');
     const file = page.locator('.preferences input[type=file]');
     const restore = buffer => file.setInputFiles({ name: 'reader.json', mimeType: 'application/json', buffer });
+    const invalidRule = structuredClone(exported);
+    invalidRule.records.find(([key]) => key === 'rules')[1] = ['Hide'];
+    await restore(Buffer.from(JSON.stringify(invalidRule)));
+    await page.getByText(/Couldn’t restore that backup/).waitFor();
     const invalid = structuredClone(exported);
     invalid.records.find(([key]) => key.startsWith('save:'))[1].item.articles[0].url = 'javascript:void(0)';
     await restore(Buffer.from(JSON.stringify(invalid)));
@@ -339,6 +417,7 @@ export async function checkPublic(page, origin, width) {
     const reloaded = page.waitForEvent('load');
     await restore(backup);
     await reloaded;
+    await button('Edit Hide videos over 25 minutes').waitFor();
     await page.getByRole('heading', {name: 'Personalization'}).waitFor();
     await menu('Saved articles');
     await page.getByRole('link', {name: storyTitle, exact: true}).waitFor();

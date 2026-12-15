@@ -151,7 +151,8 @@
     const list = element("div", "ob-watch-feed");
     const pager = element("nav", "ob-watch-pages");
     pager.setAttribute("aria-label", "Video pages");
-    section.append(heading, editor, network, list, pager);
+    const audit = element("div");
+    section.append(heading, editor, network, list, pager, audit);
 
     let preferences = readSettings();
     let source = [];
@@ -208,17 +209,21 @@
       filter.disabled = active.size === 0;
     }
 
+    const local = window.OpenbandLocal;
+    let decisions = new Map();
     function tile(video, index, names) {
       const link = element("a", index === 0 ? "ob-video ob-video-lead" : "ob-video");
       link.href = "https://www.youtube.com/watch?v=" + video.id;
       link.target = "_blank";
       link.rel = "noopener";
       link.addEventListener("click", event => showVideo(event, video, section));
+      const decision = decisions.get(video.id);
+      const compact = decision?.depth === "Title only";
       const image = element("div", "ob-video-art");
       const img = element("img");
       img.alt = "";
       img.loading = index < 2 ? "eager" : "lazy";
-      img.src = thumbnail(video);
+      if (!compact) img.src = thumbnail(video);
       img.addEventListener("error", () => { img.hidden = true; }, { once: true });
       image.append(img);
       const time = duration(video.duration_seconds);
@@ -230,15 +235,44 @@
       const meta = element("p", "ob-video-meta");
       meta.append(element("span", "", names.get(video.channel_id)), date);
       copy.append(meta, element(index === 0 ? "h2" : "h3", "", video.title));
-      if (index === 0) copy.append(element("span", "ob-video-play", "Watch video"));
-      link.append(image, copy);
-      return link;
+      if (index === 0 && !compact) copy.append(element("span", "ob-video-play", "Watch video"));
+      if (compact) {
+        link.classList.add("video-compact");
+        if (time) meta.append(element("span", "", time));
+      } else link.append(image);
+      link.append(copy);
+      if (!decision) return link;
+      const wrap = element("article", "video-pick");
+      const note = [decision.depth, !time && "Length unknown", decision.reason].filter(Boolean).join(" · ");
+      link.addEventListener("click", () => local.signal(decision.item, { opened: true }));
+      wrap.append(link, element("p", "pick-reason", note), local.feedback(decision.item, () => {
+        renderFeed();
+        title.tabIndex = -1;
+        title.focus();
+      }));
+      return wrap;
     }
 
     function renderFeed() {
       const names = new Map(channelOrder().map(c => [c.id, c.name]));
-      const items = [...uploads.values()].filter(v => names.has(v.channel_id) && (!filter.value || filter.value === v.channel_id))
+      let items = [...uploads.values()].filter(v => names.has(v.channel_id) && (!filter.value || filter.value === v.channel_id))
         .sort((a, b) => Date.parse(b.published) - Date.parse(a.published) || b.id.localeCompare(a.id));
+      audit.replaceChildren();
+      decisions = new Map();
+      let removed = 0;
+      if (local?.enabled()) {
+        const rows = local.filterMedia(items.map(v => local.videoItem(v, names.get(v.channel_id))));
+        const omitted = [];
+        rows.forEach(row => {
+          if (row.excluded) omitted.push(row);
+          else decisions.set(row.item.videoId, row);
+        });
+        removed = omitted.length;
+        audit.append(local.omissions(omitted, "Filtered videos"));
+        items = items.filter(v => decisions.has(v.id)).sort((a, b) =>
+          decisions.get(b.id).priority - decisions.get(a.id).priority);
+        title.textContent = items.some(v => decisions.get(v.id).priority) ? "Watch for you" : "Latest uploads";
+      }
       const last = Math.max(0, Math.ceil(items.length / pageSize) - 1);
       page = Math.min(page, last);
       const visible = items.slice(page * pageSize, (page + 1) * pageSize);
@@ -252,7 +286,7 @@
           list.append(queue);
         }
       } else {
-        list.append(element("p", "ob-watch-empty", !ready ? "Loading videos…" : !names.size ? "Follow a creator to see their uploads here." : "No videos available from these creators yet."));
+        list.append(element("p", "ob-watch-empty", !ready ? "Loading videos…" : removed ? "All videos are filtered. Review them below or change your preferences." : !names.size ? "Follow a creator to see their uploads here." : "No videos available from these creators yet."));
       }
       pager.replaceChildren();
       if (!last) return;
@@ -285,6 +319,10 @@
     function accept(data, live = false) {
       if (!Array.isArray(data?.channels) || !Array.isArray(data?.videos)) throw new Error("Missing feed");
       mergeChannels(data.channels);
+      if (local && data.stale_channels?.length) {
+        const stale = data.channels.filter(c => data.stale_channels.includes(c.id)).map(c => c.name);
+        network.textContent = "Showing saved uploads for " + stale.join(", ") + ".";
+      }
       const fresh = new Set(data.channels.map(c => c.id).filter(id => !(data.stale_channels || []).includes(id)));
       if (live) {
         const ids = new Set(data.videos.map(v => v.id));

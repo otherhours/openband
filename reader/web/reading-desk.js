@@ -48,6 +48,7 @@
       link.addEventListener('click', () => window.OpenbandLocal.signal(article, { opened: true }));
     } else preview.append(openReader);
     preview.append(window.OpenbandSaves.button(article), link);
+    if (window.OpenbandLocal) preview.append(window.OpenbandLocal.feedback(article));
     details.append(summary, preview);
     details.open = open;
     details.addEventListener('toggle', () => {
@@ -59,6 +60,8 @@
   }
 
   function mount(root, {reads = []} = {}) {
+    // Hosted reads also contains individual links for personal discovery.
+    if (window.OpenbandLocal) reads = reads.filter(article => publishers.has(article.source_id));
     const desk = node('section', 'desk');
     desk.append(node('h1', 'desk-heading', 'Deep reads'));
     const layout = node('div', 'desk-layout');

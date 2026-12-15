@@ -24,7 +24,7 @@ class PublicHandler(Handler):
             updated, data = self.cache.get(path, (0, None))
             if time.time() - updated > 900:
                 try:
-                    data = build(max_age=900) if build is public_edition.gather else build()
+                    data = build(max_age=900, broaden=True) if build is public_edition.gather else build()
                     self.cache[path] = (time.time(), data)
                 except (RuntimeError, OSError):
                     if not data:

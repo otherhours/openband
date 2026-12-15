@@ -219,7 +219,18 @@ function getFollowupCatalog() {
     }).catch(() => null);
     followupCatalog = Promise.all([reads, watch]).then(([reads, watch]) => ({reads, watch}));
   }
-  return followupCatalog;
+  if (!local?.enabled()) return followupCatalog;
+  // Keep the cached catalog independent of preferences. Evaluate on use so
+  // a freshly hidden video cannot reappear as a related recommendation.
+  return followupCatalog.then(({ reads, watch }) => {
+    const allowed = items => local.filterMedia(items).filter(row => !row.excluded).map(row => row.item);
+    const articles = allowed(reads.map(item => ({ ...item, topic: window.OpenbandLineup.topicOf(item) })));
+    if (!watch) return { reads: articles };
+    const names = new Map(watch.channels.map(c => [c.id, c.name]));
+    const videos = watch.videos.map(v => local.videoItem(v, names.get(v.channel_id)));
+    const ids = new Set(allowed(videos).map(item => item.videoId));
+    return { reads: articles, watch: { ...watch, videos: watch.videos.filter(v => ids.has(v.id)) } };
+  });
 }
 
 /* ------------------------------------------------------------- utilities */
@@ -1489,7 +1500,7 @@ function renderAbout() {
   <p id="article-method">The default summaries select sentences from publisher excerpts. Optional AI summaries are labeled with their model. Deep reads includes individual articles from the Post, the Journal and Semafor. Openband checks publisher pages and archived copies when building the edition. Available article text opens here.</p>
   <p><a href="https://github.com/Just-Rice/groundish-news">Groundish News by Just-Rice</a> · MIT License</p>
 </div>`;
-  if (local) $("#article-method").textContent = "Openband compares headlines and links to original reporting. Some publishers require subscriptions. For you ranks stories in your browser using recent activity, freshness and topic variety. It makes room for unfamiliar outlets without inferring your politics.";
+  if (local) $("#article-method").textContent = "Openband compares headlines and links to original reporting. Some publishers require subscriptions. For you ranks stories in your browser using preferences, feedback, freshness and topic variety. Opening a link only helps avoid repeats. It makes room for unfamiliar outlets without inferring your politics.";
 }
 
 function setupAddPanel() {
@@ -1703,9 +1714,9 @@ function show(view) {
   if (view === "stories" || view === "blindspots") renderStories(view === "blindspots");
   else if (view === "personalization") local.settings(root, Data.bundle);
   else if (view === "for-you") {
-    local.forYou(root, Data.bundle.stories, (grid, stories) => {
+    local.forYou(root, Data.bundle, (grid, stories, refresh) => {
       window.OpenbandLineup.mount(grid, {
-        personal: true, stories, distribution, generated: Data.bundle.meta.generated,
+        personal: true, stories, refresh, distribution, generated: Data.bundle.meta.generated,
         getStory: id => Data.story(id), getFollowupCatalog, onOpenArticle: recordRead,
         canRemove: () => false,
       });

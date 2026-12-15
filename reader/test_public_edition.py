@@ -60,3 +60,17 @@ class PublicEditionTests(unittest.TestCase):
         for url in ("javascript:void(0)", "", "https://web.archive.org/web/123",
                     "https://a.archive.is./link", "https://user:pass@publisher.example/"):
             self.assertFalse(public_edition.publisher_url(url))
+
+    def test_additional_links_are_bounded_deduplicated_and_metadata_only(self):
+        def item(i, source="local"):
+            return dict(id=str(i), source_id=source, source=source, title=f"Local event {i}",
+                        published=f"2026-12-{i:02d}", url=f"https://example.org/{i}",
+                        summary="private", paragraphs=["private"], owner="private")
+        rows = [item(i) for i in range(1, 12)]
+        rows += [item(12, "wsj"), item(13, "regional"), dict(item(14), published=None),
+                 dict(item(15), title="LOCAL EVENT 13"), dict(item(16), url=item(13)["url"])]
+        links = public_edition.individual_links(rows, [{"articles": [item(11)]}], [item(10)])
+        self.assertEqual([a["id"] for a in links], ["16", "15", "9", "8", "7"])
+        self.assertNotIn("private", json.dumps(links))
+        many = [item(i, str(i)) for i in range(500)]
+        self.assertEqual(len(public_edition.individual_links(many, [], [])), 400)

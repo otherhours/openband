@@ -3,6 +3,7 @@
 Do not load pipeline.OUT, the article text cache, personal searches, or LLM
 results. Feed descriptions help with clustering but are excluded from the output.
 """
+from collections import Counter
 from urllib.parse import urlsplit
 
 import analyze
@@ -10,7 +11,7 @@ import feeds
 import newsletters
 import sources
 import watch_feed
-from reading_desk import select_reads
+from reading_desk import PUBLISHERS, select_reads
 
 
 def fields(record, names):
@@ -41,7 +42,33 @@ def public_story(story):
     return result
 
 
-def gather(max_age=0, log=print):
+def individual_links(articles, stories, desk):
+    """Broaden hosted reads without fetching again or affecting story counts."""
+    members = [a for story in stories for a in story.get("all_articles", story["articles"])]
+    known = members + desk
+    urls = {a["url"] for a in known}
+    titles = {a["title"].casefold() for a in known}
+    counts = Counter()
+    extra = []
+    for item in sorted(articles, key=lambda a: a.get("published") or "", reverse=True):
+        source = item["source_id"]
+        title = item["title"].casefold()
+        if (source in PUBLISHERS or counts[source] >= 5 or not item.get("published")
+                or item["url"] in urls or title in titles or not title.strip()
+                # The public JS validator limits UTF-16 code units.
+                or len(item["url"].encode("utf-16-le")) > 8192
+                or len(item["title"].encode("utf-16-le")) > 1200):
+            continue
+        counts[source] += 1
+        titles.add(title)
+        urls.add(item["url"])
+        extra.append(headline(item))
+        if len(extra) == 400:
+            break
+    return extra
+
+
+def gather(max_age=0, log=print, broaden=False):
     articles, report = feeds.fetch_all(max_age=max_age, log=log)
     articles = [item for item in articles if publisher_url(item.get("url"))]
     if not articles:
@@ -63,11 +90,15 @@ def gather(max_age=0, log=print):
                   for item in publication["issues"]
                   if publisher_url(item.get("url"))]
         letters.append(dict(fields(publication, "name topic status"), issues=issues))
+    desk_reads = select_reads(articles)
+    reads = [headline(item) for item in desk_reads]
+    if broaden:
+        reads.extend(individual_links(articles, stories, desk_reads))
     return {
         "format": "openband-public-v1",
         "meta": fields(meta, "generated pools article_count story_count top_owners bar"),
         "stories": [public_story(story) for story in stories],
-        "reads": [headline(item) for item in select_reads(articles)],
+        "reads": reads,
         "sources": desk,
         "newsletters": letters,
     }

@@ -152,7 +152,7 @@ window.OpenbandLineup = (() => {
     });
   }
 
-  function mount(root, { personal = false, stories, generated, filtered, getStory, getFollowupCatalog, canRemove, onRemove, onOpenArticle, onAdvance, distribution, blindspotPreview }) {
+  function mount(root, { personal = false, stories, refresh, generated, filtered, getStory, getFollowupCatalog, canRemove, onRemove, onOpenArticle, onAdvance, distribution, blindspotPreview }) {
     if (!stories.length) {
       const message = node("p", "empty", filtered ? "You’ve completed all stories matching these filters." : "You’re caught up on this lineup.");
       message.setAttribute("role", "status");
@@ -326,7 +326,8 @@ window.OpenbandLineup = (() => {
       preview.textContent = window.OpenbandLocal
         ? window.OpenbandCoverage.coverageBrief(sequence[current])
         : brief || excerpt(article);
-      preview.hidden = !preview.textContent;
+      preview.hidden = !preview.textContent || (personal && sequence[current].depth === "Headline only");
+      if (personal && sequence[current].depth === "Headline only") alternate.hidden = true;
       flip.hidden = articles.length < 2;
     }
 
@@ -418,8 +419,11 @@ window.OpenbandLineup = (() => {
       drawSet();
       if (remember) rememberPosition(story);
       if (distribution) ratings.replaceChildren(distribution(story));
-      if (personal) reason.textContent = story.reason;
-      if (window.OpenbandLocal) feedback.replaceChildren(window.OpenbandLocal.feedback(story));
+      if (personal) {
+        reason.textContent = story.depth + " · " + story.reason;
+        ratings.hidden = story.depth === "Headline only";
+      }
+      if (window.OpenbandLocal) feedback.replaceChildren(window.OpenbandLocal.feedback(story, refresh));
       cover.dataset.art = art.dataset.art = topicOf(story);
       compare.href = "#compare/" + encodeURIComponent(story.id);
       saveSlot.replaceChildren(window.OpenbandSaves.button(story, () => getStory(story.id)));
@@ -428,7 +432,7 @@ window.OpenbandLineup = (() => {
       variant = 0;
       articles = variants(story);
       drawArticle();
-      const catalog = getFollowupCatalog();
+      const catalog = personal && story.depth === "Headline only" ? null : getFollowupCatalog();
       window.OpenbandEditorial.renderFollowup(followup, story, catalog);
       try {
         const detail = await getStory(story.id);

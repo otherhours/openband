@@ -1,3 +1,5 @@
+import { parseRule, evaluator } from './relevance.js';
+
 const node = (tag, text, className) => {
   const el = document.createElement(tag);
   if (text) el.textContent = text;
@@ -49,33 +51,204 @@ export function personalize(local) {
     return row;
   }
 
-  function feedback(story) {
-    const row = node('div', '', 'story-feedback');
-    if (!local.enabled()) return row;
-    const key = 'signal:' + story.id;
-    const rate = (title, value) => button(title, async () => {
-      const rating = local.get(key)?.rating === value ? 0 : value;
-      await local.signal(story, { rating });
-      for (const other of document.querySelectorAll('[data-rating-for]')) {
-        if (other.dataset.ratingFor === story.id) other.setAttribute('aria-pressed', String(Number(other.value) === rating));
-      }
-      status.textContent = rating ? 'Preference saved for For you' : 'Preference removed';
-    }, local.get(key)?.rating === value);
-    const status = node('span');
-    status.setAttribute('role', 'status');
-    for (const [title, value] of [['More like this', 1], ['Less like this', -1]]) {
-      const control = rate(title, value);
-      control.value = value;
-      control.dataset.ratingFor = story.id;
-      row.append(control);
-    }
-    row.append(status);
+  function feedback(item, refresh) {
     const options = node('details', '', 'tune');
-    options.append(node('summary', 'Tune For you'), row);
+    if (!local.enabled()) return document.createDocumentFragment();
+    const key = 'signal:' + item.id;
+    const status = node('span', '', 'tune-status');
+    status.setAttribute('role', 'status');
+    const apply = button(item.channel_id ? 'Refresh videos' : 'Refresh picks', () => refresh?.());
+    apply.hidden = true;
+    const buttons = [];
+    options.dataset.tune = item.id;
+    options.addEventListener('sync-feedback', () => {
+      for (const entry of buttons) entry.update();
+      status.textContent = '';
+    });
+    function group(field, values, name) {
+      const row = node('div', '', 'story-feedback');
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', name);
+      for (const [text, value] of values) {
+        const choice = button(text, async () => {
+          const next = local.get(key)?.[field] === value ? undefined : value;
+          const patch = next == null ? {} : { rating: undefined, intent: undefined, worth: undefined };
+          await local.signal(item, { ...patch, [field]: next });
+          // Reader and Lineup can both be mounted for the same item.
+          for (const panel of document.querySelectorAll('[data-tune]')) {
+            if (panel.dataset.tune === item.id) panel.dispatchEvent(new Event('sync-feedback'));
+          }
+          status.textContent = next == null ? 'Preference removed.' :
+            next === 'curious' ? 'Just this once. This won’t train your interests.' :
+            next === 'updates' ? 'Waiting for a changed number, reversal or outcome in a related headline.' :
+            'Preference saved for your next selection.';
+          if (refresh) apply.hidden = false;
+        }, local.get(key)?.[field] === value);
+        buttons.push({ update: () => choice.setAttribute('aria-pressed', String(local.get(key)?.[field] === value)) });
+        row.append(choice);
+      }
+      return row;
+    }
+    const question = 'Does this matter to me?';
+    const worth = 'Was this worth my time?';
+    const intent = [['Yes', 'matters'], ['Just curious', 'curious'], ['No', 'skip']];
+    if (item.articles) intent.push(['Only if something changes', 'updates']);
+    const manage = link('Edit my rules', '#personalization');
+    options.append(node('summary', question), group('intent', intent, question),
+      node('strong', worth), group('worth', [['Worth it', 1], ['Not worth it', -1]], worth),
+      group('rating', [['More like this', 1], ['Less like this', -1]], 'Similar items'),
+      status, apply, manage);
     return options;
   }
 
-  function forYou(root, stories, mount) {
+  function ruleEditor(edition) {
+    const block = node('section', '', 'rule-editor');
+    const form = node('form');
+    const input = node('input');
+    input.type = 'text';
+    input.maxLength = 180;
+    input.placeholder = 'Hide Prime Energy unless business implications';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('aria-label', 'Preference rule');
+    const preview = node('p');
+    preview.setAttribute('aria-live', 'polite');
+    const status = node('p');
+    status.setAttribute('role', 'status');
+    const save = node('button', 'Add rule', 'choice');
+    save.type = 'submit';
+    const list = node('ul');
+    let editing;
+    if (!edition) window.addEventListener('openband:edition-ready', event => {
+      if (block.isConnected) {
+        edition = event.detail;
+        describe();
+      }
+    }, { once: true });
+    function describe() {
+      const rule = parseRule(input.value);
+      save.disabled = !rule;
+      if (!input.value.trim()) preview.textContent = '';
+      else if (!rule) preview.textContent = 'Try one sentence starting with “Prefer”, “Hide” or “Follow”.';
+      else {
+        preview.textContent = rule.label;
+        if (edition && rule.action !== 'duration' && rule.subject?.scope !== 'creator') {
+          const check = evaluator({ rules: [input.value] });
+          const matches = edition.stories.filter(s => check({ ...s, topic: window.OpenbandLineup.topicOf(s) }).reason);
+          preview.textContent += ' · ' + matches.length + ' grouped ' + (matches.length === 1 ? 'story' : 'stories') + ' affected in this edition';
+          if (matches.length) preview.textContent += ' · ' + matches[0].title;
+        }
+      }
+    }
+    const start = rule => {
+      editing = rule;
+      input.value = rule || '';
+      save.textContent = rule ? 'Save changes' : 'Add rule';
+      cancel.hidden = !rule;
+      describe();
+      input.focus();
+    };
+    const cancel = button('Cancel', () => start());
+    cancel.hidden = true;
+    const rules = () => local.get('rules') || [];
+    function render() {
+      list.replaceChildren();
+      for (const rule of rules()) {
+        const row = node('li');
+        const edit = button('Edit', () => start(rule));
+        const remove = button('Remove', async () => {
+          await local.set('rules', rules().filter(saved => saved !== rule));
+          if (rule === editing) start();
+          render();
+          input.focus();
+          status.textContent = 'Removed · ' + rule;
+        });
+        edit.setAttribute('aria-label', 'Edit ' + rule);
+        remove.setAttribute('aria-label', 'Remove ' + rule);
+        row.append(node('span', rule), edit, remove);
+        list.append(row);
+      }
+    }
+    input.addEventListener('input', () => { status.textContent = ''; describe(); });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      const current = rules();
+      if (!parseRule(text)) return;
+      if (editing && !current.includes(editing)) {
+        status.textContent = 'This rule has changed. Review your rules and try again.';
+        start();
+        render();
+        return;
+      }
+      if (!editing && current.length >= 64) {
+        status.textContent = 'Remove a rule before adding another. You can keep 64 rules.';
+        return;
+      }
+      const next = editing ? current.map(rule => rule === editing ? text : rule) : [...current, text];
+      await local.set('rules', [...new Set(next)]);
+      render();
+      start();
+      status.textContent = 'Saved · ' + parseRule(text).label;
+    });
+    const examples = node('details');
+    examples.append(node('summary', 'Examples and matching rules'),
+      node('p', 'Choose an example to edit it. Names match whole words in headlines. Use “publisher” for the lead outlet or “creator” for a channel name. Exceptions apply only to their own rule. Muted topics and other exclusions still win.'));
+    const examplesList = node('div', '', 'rule-examples');
+    for (const text of ['I live in Brooklyn', 'I use GitLab', 'Prefer practical advice', 'Follow climate research',
+      'Hide Prime Energy unless business implications', 'Only show major developments in technology',
+      'Headlines only for politics', 'Show less of celebrity news', 'Hide publisher Semafor',
+      'Prefer creator Field trips', 'Hide videos over 20 minutes']) {
+      examplesList.append(button(text, () => { input.value = text; describe(); input.focus(); }));
+    }
+    examples.append(examplesList, node('p', 'Analysis, practical advice, long reads and business implications use headline clues. Major means five or more outlets or a possible milestone such as a final verdict. These guesses can miss context. A time limit only applies to videos with known lengths.'));
+    form.append(input, save, cancel, preview);
+    block.append(node('h2', 'What matters to you?'),
+      node('p', 'Write one rule at a time for For you and Watch. You can include places, projects or interests. Your rules stay in this browser.'),
+      form, status, list, examples);
+    render();
+    describe();
+    return block;
+  }
+
+  function omissions(rows, name = 'Outside your selection') {
+    const details = node('details', '', 'selection-audit');
+    if (!rows.length) return document.createDocumentFragment();
+    const search = node('input');
+    search.type = 'search';
+    search.placeholder = 'Search titles and reasons';
+    search.setAttribute('aria-label', search.placeholder);
+    const results = node('ol');
+    const more = button('Show more', () => render(limit + 20));
+    let limit;
+    function render(count) {
+      limit = count;
+      const query = search.value.trim().toLowerCase();
+      const matches = rows.filter(({ item, reason }) => (item.title + ' ' + reason).toLowerCase().includes(query));
+      results.replaceChildren();
+      for (const { item, reason } of matches.slice(0, count)) {
+        const row = node('li');
+        const href = item.articles ? '#story/' + encodeURIComponent(item.id) :
+          item.channel_id ? 'https://www.youtube.com/watch?v=' + item.videoId : item.url;
+        const title = link(item.title, href);
+        if (!item.articles) {
+          title.target = '_blank';
+          title.rel = 'noopener noreferrer';
+          title.addEventListener('click', () => local.signal(item, { opened: true }));
+        }
+        row.append(title, node('span', reason));
+        results.append(row);
+      }
+      if (!matches.length) results.append(node('li', 'No matching items.'));
+      more.hidden = matches.length <= count;
+    }
+    details.append(node('summary', name + ' (' + rows.length + ')'), link('Manage preferences', '#personalization'), search, results, more);
+    details.addEventListener('toggle', () => { if (details.open) render(20); });
+    search.addEventListener('input', () => render(20));
+    return details;
+  }
+
+  function forYou(root, edition, mount) {
     const section = node('section', '', 'personal');
     const header = node('header', '', 'personal-head');
     const title = node('h1', 'For you', 'page-title');
@@ -89,10 +262,31 @@ export function personalize(local) {
     }
     const choices = node('section', '', 'interest-intro');
     const grid = node('div');
+    const more = node('section', '', 'individual-links');
+    const refresh = () => {
+      paint();
+      title.tabIndex = -1;
+      title.focus();
+    };
     const paint = () => {
-      const selected = local.picks(stories);
-      if (selected.length) mount(grid, selected);
+      const { selected, singles, omitted } = local.picks(edition.stories, edition.reads);
+      if (selected.length) mount(grid, selected, refresh);
       else grid.replaceChildren(node('p', 'You’re caught up for this edition. Try adjusting your interests or explore the lineup.', 'empty'));
+      more.replaceChildren();
+      if (singles.length) more.append(node('h2', 'Individual articles'),
+        node('p', 'From a single publisher. Open the original to check the reporting.'));
+      for (const { item, reason, depth } of singles) {
+        const entry = node('article');
+        const headline = link(item.title, item.url);
+        headline.target = '_blank';
+        headline.rel = 'noopener noreferrer';
+        headline.addEventListener('click', () => local.signal(item, { opened: true }));
+        const note = reason.includes(item.source) ? [depth, reason] : [item.source, depth, reason];
+        entry.append(node('p', note.join(' · '), 'pick-reason'),
+          headline, window.OpenbandSaves.button(item), feedback(item, refresh));
+        more.append(entry);
+      }
+      more.append(omissions(omitted));
     };
     if (!local.get('welcomed')) {
       const draft = new Map();
@@ -115,14 +309,14 @@ export function personalize(local) {
         button('Skip for now', () => finish(false)));
       section.append(choices);
     }
-    section.append(grid);
+    section.append(grid, more);
     paint();
   }
 
   function settings(root, edition) {
     const section = node('section', '', 'personal preferences');
     const title = node('h1', 'Personalization', 'page-title');
-    section.append(title, node('p', 'For you uses topics, publishers and recent activity in this browser. The main lineup is the same for everyone.'));
+    section.append(title, node('p', 'For you uses your preferences, saves and feedback. Opening a link helps avoid repeats without teaching an interest. The main lineup stays the same for everyone.'));
     const toggle = node('input');
     toggle.type = 'checkbox';
     toggle.checked = local.enabled();
@@ -135,11 +329,11 @@ export function personalize(local) {
       settings(root, edition);
       root.querySelector('input').focus();
     });
-    section.append(toggleLabel, link('View For you', '#for-you'));
+    section.append(toggleLabel, link('View For you', '#for-you'), ruleEditor(edition));
     const profile = local.profile();
     let publishers = [...new Set([...profile.publishers, ...(edition?.sources || []).map(source => source.name)])].sort();
     section.append(node('h2', 'Follow topics'), interestChoices('topics', local.topics),
-      node('h2', 'Leave out of For you'), interestChoices('muted', local.topics));
+      node('h2', 'Mute topics in For you and Watch'), interestChoices('muted', local.topics));
     const sources = node('details');
     const search = node('input', '', 'search');
     search.type = 'search';
@@ -192,16 +386,26 @@ export function personalize(local) {
     section.append(sources, link('Manage creators in Watch', '#watch'));
     const history = node('details');
     history.append(node('summary', 'What Openband has learned · ' + profile.signals.length));
-    history.append(node('p', 'Recent activity fades over time and expires after 90 days. A dislike outweighs a save. Follows and bookmarks stay until you remove them.'));
-    const list = node('ol');
+    history.append(node('p', 'Activity and item feedback expire after 90 days. Rules, topic choices and bookmarks stay until you remove them. Forgetting activity keeps the bookmark.'));
+    const list = node('ol', '', 'learned-list');
     for (const signal of profile.signals.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))) {
       const action = signal.rating === -1 ? 'Less' : signal.rating === 1 ? 'More' :
         signal.saved ? 'Saved' : signal.compared ? 'Compared' : 'Opened';
-      list.append(node('li', action + ' · ' + label(signal.topic) + ' — ' + signal.title));
+      const intent = { matters: 'Important', skip: 'Doesn’t matter', updates: 'Monitoring changes', curious: 'Just curious' }[signal.intent];
+      const worth = signal.worth ? (signal.worth > 0 ? 'Worth it' : 'Not worth it') : '';
+      const row = node('li');
+      const detail = [intent, worth, signal.rating || signal.saved || signal.compared || signal.opened ? action : '', label(signal.topic)].filter(Boolean);
+      row.append(node('span', detail.join(' · ') + ' — ' + signal.title), button('Forget', async () => {
+        await local.set('signal:' + signal.id, undefined);
+        row.remove();
+        history.firstChild.textContent = 'What Openband has learned · ' + list.children.length;
+        history.firstChild.focus();
+      }));
+      list.append(row);
     }
     history.append(list);
     section.append(history, button('Reset recommendations', async () => {
-      if (!confirm('Reset interests and recent activity? Saved items and creator choices will stay.')) return;
+      if (!confirm('Reset rules, interests and recent activity? Saved items and creator choices will stay.')) return;
       await local.reset();
       if (!section.isConnected) return;
       settings(root, edition);
@@ -238,8 +442,8 @@ export function personalize(local) {
       await local.clear();
       location.reload();
     }));
-    section.append(node('h2', 'Your data'), node('p', 'Backups include your reading activity and saved links. They are not encrypted. Clearing browser storage removes this data. Opening publisher links or loading YouTube media contacts those services.'), actions, status);
+    section.append(node('h2', 'Your data'), node('p', 'Backups include personal rules, reading activity and saved links. They are not encrypted. Clearing browser storage removes this data. Opening publisher links or loading YouTube media contacts those services.'), actions, status);
     root.replaceChildren(section);
   }
-  return { feedback, forYou, settings };
+  return { feedback, forYou, settings, omissions };
 }

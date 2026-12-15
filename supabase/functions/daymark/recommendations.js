@@ -26,7 +26,7 @@ function add(map, label, weight) {
 /**
  * @template T
  * @param {T[]} candidates
- * @param {Array<{id: number|string, title?: string, topic?: string, domain?: string, publisher?: string, rating?: number, rated?: boolean, saved?: boolean, position?: number, compared?: boolean, updated_at?: string|Date}>} signals
+ * @param {Array<{id: number|string, title?: string, topic?: string, domain?: string, publisher?: string, rating?: number, rated?: boolean, saved?: boolean, affinityOnly?: boolean, position?: number, compared?: boolean, updated_at?: string|Date}>} signals
  * @param {{topics?: string[], fewerDeals?: boolean, now?: number, limit?: number, edition?: boolean}} options
  * @returns {Array<T & {reason: string}>}
  */
@@ -36,6 +36,7 @@ export function rankPicks(
   { topics = [], fewerDeals = false, now = Date.now(), limit = 3, edition = false } = {},
 ) {
   const familiar = new Set(signals.filter(s => s.rating > 0 || s.saved || s.position >= 0.7).map(domainOf));
+  const publicFeedback = signals.some(s => s.affinityOnly);
   const interests = new Set(topics.map(key));
   const seen = new Set();
   const sources = new Map();
@@ -46,8 +47,10 @@ export function rankPicks(
   const daily = new Set();
   for (const signal of signals) {
     if (!signal.rated && !signal.rating && !signal.saved && !(signal.position > 0)) continue;
-    seen.add(String(signal.id));
-    if (signal.title) consumedTitles.add(key(signal.title));
+    if (!signal.affinityOnly) {
+      seen.add(String(signal.id));
+      if (signal.title) consumedTitles.add(key(signal.title));
+    }
     if (signal.rated && signal.rating === 0) continue;
     // An explicit dislike takes priority over a save or a long read.
     const action = signal.rating < 0 ? -3 : Math.min(
@@ -80,10 +83,10 @@ export function rankPicks(
       [article.following ? 1.65 : 0, "You follow " + (article.follow_name || article.publisher)],
       [interests.has(topic) ? 1.25 : 0, "You follow " + article.topic],
       [1.9 * Math.tanh((subjects.get(topic) || 0) / 5), "Based on your interest in " + article.topic],
-      [1.45 * Math.tanh((sources.get(domain) || 0) / 5), "Based on your reading from " + article.publisher],
+      [1.45 * Math.tanh((sources.get(domain) || 0) / 5), (publicFeedback ? "Based on your feedback for " : "Based on your reading from ") + article.publisher],
       [
         2.2 * Math.tanh(termWeight / Math.sqrt(Math.max(1, tokens.size))),
-        "Related to headlines you liked, saved, or read",
+        publicFeedback ? "Related to your feedback and saves" : "Related to headlines you liked, saved, or read",
       ],
     ];
     const strongest = factors.reduce((best, factor) => factor[0] > best[0] ? factor : best);
@@ -107,13 +110,16 @@ export function rankPicks(
   const discovered = new Set();
   while (pool.length && picked.length < limit) {
     let best = -1;
-    let bestTier = -1;
+    let bestTier = -Infinity;
     const discoverySlot = edition && [4, 9, 15].includes(picked.length);
     let high = -Infinity;
     for (const [i, item] of pool.entries()) {
       if (edition && item.article.event != null && events.has(item.article.event)) continue;
       const novel = !item.deal && !item.article.following && !familiar.has(item.domain) && !discovered.has(item.domain);
-      const tier = Number(discoverySlot && novel);
+      // Public rules form hard ordering bands. A discovery slot may vary
+      // the mix within a band, never undo an explicit lower priority.
+      const preference = discoverySlot ? novel : item.article.explicitFollow;
+      const tier = (item.article.priority ?? 0) * 2 + Number(Boolean(preference));
       if (tier < bestTier) continue;
       let penalty = 0;
       for (const prior of picked) {
@@ -133,7 +139,7 @@ export function rankPicks(
     }
     if (best < 0) break;
     const [pick] = pool.splice(best, 1);
-    if (discoverySlot && bestTier === 1) {
+    if (discoverySlot && bestTier % 2 === 1) {
       discovered.add(pick.domain);
       pick.reason = "Discovery from " + pick.article.publisher;
     }

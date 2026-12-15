@@ -80,7 +80,7 @@ def main():
     args = parser.parse_args()
     max_age = args.max_age
     if args.edition_data or args.public:
-        bundle = public_edition.gather()
+        bundle = public_edition.gather(broaden=bool(args.edition_data))
         watch = public_edition.watch()
     else:
         payload = pipeline.load()
@@ -94,7 +94,7 @@ def main():
         directory.mkdir(parents=True, exist_ok=True)
         for name, value in (("edition.json", bundle), ("watch.json", watch)):
             (directory / name).write_text(json.dumps(value, separators=(",", ":")), encoding="utf-8")
-        print(f"{len(bundle['stories'])} grouped stories, {len(bundle['reads'])} deep reads, "
+        print(f"{len(bundle['stories'])} grouped stories, {len(bundle['reads'])} individual articles, "
               f"{len(watch['videos'])} creator uploads")
         return
 
