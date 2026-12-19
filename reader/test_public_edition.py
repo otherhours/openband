@@ -46,6 +46,13 @@ class PublicEditionTests(unittest.TestCase):
             self.assertIsNone(result["newsletters"][0]["issues"][0]["published"])
             self.assertEqual(result["reads"][0]["url"], rows[0]["url"])
             self.assertEqual(result["stories"][0]["articles"][0]["title"], rows[0]["title"])
+            following_text = (Path(directory) / "following.json").read_text()
+            self.assertNotIn("Do not distribute", following_text)
+            self.assertNotIn("archive.", following_text)
+            self.assertNotIn("paragraphs", following_text)
+            following = json.loads(following_text)
+            self.assertEqual(following["format"], "openband-following-v1")
+            self.assertEqual(len(following["items"]), 2)
 
             # The downloadable MR artifact is a second publication surface.
             docs = Path(directory) / "preview"
@@ -60,3 +67,16 @@ class PublicEditionTests(unittest.TestCase):
         for url in ("javascript:void(0)", "", "https://web.archive.org/web/123",
                     "https://a.archive.is./link", "https://user:pass@publisher.example/"):
             self.assertFalse(public_edition.publisher_url(url))
+
+    def test_following_caps_per_source_dedupes_and_orders_newest_first(self):
+        s1, s2 = sources.SOURCES[0], sources.SOURCES[1]
+        articles = [
+            dict(s1, id="a1", source=s1["name"], source_id=s1["id"], title="Older", url="https://example.org/1", published="2026-12-10T01:00:00+00:00"),
+            dict(s1, id="a2", source=s1["name"], source_id=s1["id"], title="Newest", url="https://example.org/2", published="2026-12-12T01:00:00+00:00"),
+            dict(s1, id="a3", source=s1["name"], source_id=s1["id"], title="newest", url="https://example.org/2-dup", published="2026-12-11T01:00:00+00:00"),
+            dict(s2, id="b1", source=s2["name"], source_id=s2["id"], title="Other", url="https://example.org/3", published="2026-12-11T12:00:00+00:00"),
+            dict(s2, id="b2", source=s2["name"], source_id=s2["id"], title="Bad", url="https://archive.is/bad", published="2026-12-13T01:00:00+00:00"),
+        ]
+        result = public_edition.following(articles, limit_per_source=1, generated="2026-12-12T02:00:00+00:00")
+        self.assertEqual(result["format"], "openband-following-v1")
+        self.assertEqual([item["id"] for item in result["items"]], ["a2", "b1"])

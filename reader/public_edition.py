@@ -3,6 +3,8 @@
 Do not load pipeline.OUT, the article text cache, personal searches, or LLM
 results. Feed descriptions help with clustering but are excluded from the output.
 """
+from collections import Counter
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import analyze
@@ -41,7 +43,38 @@ def public_story(story):
     return result
 
 
-def gather(max_age=0, log=print):
+def following(articles, limit_per_source=20, generated=None):
+    """Build a link-only chronological stream for every outlet in the registry."""
+    counts = Counter()
+    seen = set()
+    items = []
+    newest = sorted(
+        articles,
+        key=lambda item: (item.get("published") or "", item.get("id") or ""),
+        reverse=True,
+    )
+    for article in newest:
+        source_id = article.get("source_id") or ""
+        title = (article.get("title") or "").strip()
+        url = article.get("url") or ""
+        if not source_id or not title or not publisher_url(url):
+            continue
+        if counts[source_id] >= limit_per_source:
+            continue
+        key = (source_id, title.casefold())
+        if key in seen:
+            continue
+        seen.add(key)
+        counts[source_id] += 1
+        items.append(headline(article))
+    return {
+        "format": "openband-following-v1",
+        "generated": generated or datetime.now(timezone.utc).isoformat(),
+        "items": items,
+    }
+
+
+def gather_with_following(max_age=0, log=print):
     articles, report = feeds.fetch_all(max_age=max_age, log=log)
     articles = [item for item in articles if publisher_url(item.get("url"))]
     if not articles:
@@ -63,7 +96,7 @@ def gather(max_age=0, log=print):
                   for item in publication["issues"]
                   if publisher_url(item.get("url"))]
         letters.append(dict(fields(publication, "name topic status"), issues=issues))
-    return {
+    news = {
         "format": "openband-public-v1",
         "meta": fields(meta, "generated pools article_count story_count top_owners bar"),
         "stories": [public_story(story) for story in stories],
@@ -71,6 +104,12 @@ def gather(max_age=0, log=print):
         "sources": desk,
         "newsletters": letters,
     }
+    return news, following(articles, generated=meta.get("generated"))
+
+
+def gather(max_age=0, log=print):
+    news, _ = gather_with_following(max_age=max_age, log=log)
+    return news
 
 
 def watch():
