@@ -222,7 +222,7 @@ publish-morning-reader:
     action: access
   resource_group: openband-production
   script:
-    - deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json
+    - deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json .ci/reader/following.json
 
 gitlab-advanced-sast:
   allow_failure: false

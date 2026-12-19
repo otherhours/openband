@@ -565,8 +565,13 @@ async function handleRequest(request: Request): Promise<Response> {
     }
     // No session lookup, cookie refresh or personalized queries on this path.
     if (request.method === "GET" && !url.search &&
-        (path === "/api/public/edition" || path === "/api/public/watch")) {
-      const part = path === "/api/public/edition" ? "news" : "watch";
+        (path === "/api/public/edition" || path === "/api/public/watch" ||
+          path === "/api/public/following")) {
+      const part = path === "/api/public/edition"
+        ? "news"
+        : path === "/api/public/watch"
+        ? "watch"
+        : "following";
       const data = await store.publicEdition(part);
       validatePublic(part, data);
       return response(data);

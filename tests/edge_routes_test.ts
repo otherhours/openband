@@ -395,33 +395,34 @@ Deno.test("following, historical dates and private reading-state writes use the 
 
 Deno.test("anonymous reader serves only shared, validated GETs without a session", () =>
   provideServices(async () => {
-    const { edition, watch } = await import("./public_fixture.js");
+    const { edition, watch, following } = await import("./public_fixture.js");
     const original = store.publicEdition;
     const reads: string[] = [];
     store.publicEdition = part => {
       reads.push(part);
-      return Promise.resolve(part === "news" ? edition : watch);
+      return Promise.resolve(part === "news" ? edition : part === "watch" ? watch : following);
     };
     try {
       const headers = { cookie: "__Host-daymark-access=sample.edge.access" };
-      for (const path of ["edition", "watch"]) {
+      for (const path of ["edition", "watch", "following"]) {
         const url = pages + "/api/public/" + path;
+        const expected = path === "edition" ? edition : path === "watch" ? watch : following;
         for (const request of [new Request(url), new Request(url, { headers })]) {
           const result = await onRequest({ request, env });
           assert(result.status === 200 && !result.headers.has("set-cookie"));
           assert(result.headers.get("cache-control")?.startsWith("public"));
-          assert(JSON.stringify(await result.json()) === JSON.stringify(path === "edition" ? edition : watch));
+          assert(JSON.stringify(await result.json()) === JSON.stringify(expected));
         }
         const post = new Request(url, { method: "POST", headers: { origin: pages, "content-type": "application/json" }, body: "{}" });
         assert((await onRequest({ request: post, env })).status === 401);
       }
-      for (const path of ["public/edition?owner=1", "public/edition/other", "public/saved", "reader/edition",
+      for (const path of ["public/edition?owner=1", "public/edition/other", "public/following?owner=1", "public/saved", "reader/edition",
         "reader/saved", "reader/watch", "reader/channels", "reader/uploads", "preferences", "paywalls",
         "article/1", "bookmarks", "archive", "refresh", "feedback"]) {
         const result = await onRequest({ request: new Request(pages + "/api/" + path), env });
         assert(result.status === 401 && result.headers.get("cache-control") === "no-store", path);
       }
-      assert(reads.join(",") === "news,news,watch,watch");
+      assert(reads.join(",") === "news,news,watch,watch,following,following");
       const direct = await handle(new Request(service + "/daymark/api/public/edition"));
       assert(direct.status === 401);
     } finally {

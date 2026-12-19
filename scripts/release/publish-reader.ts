@@ -23,7 +23,7 @@ function rows(data: JsonObject, key: string): JsonObject[] {
   return value;
 }
 
-export function readerPayload(news: Json, watch: Json) {
+export function readerPayload(news: Json, watch: Json, following: Json = null) {
   if (!object(news) || !object(watch)) {
     throw Error("Expected two reader JSON objects.");
   }
@@ -65,10 +65,14 @@ export function readerPayload(news: Json, watch: Json) {
   }
   validatePublic("news", news);
   validatePublic("watch", { ...watch, videos });
+  if (following !== null) {
+    validatePublic("following", following);
+  }
   return {
     generated,
     news,
     watch: { ...watch, videos, stale_channels: stale },
+    following,
   };
 }
 
@@ -109,12 +113,16 @@ export async function publishReader(
     // can feed this fallback, never the legacy illustrated edition.
     validatePublic("news", edition.news);
     validatePublic("watch", watch);
-    await tx`INSERT INTO daymark.public_edition (generated, news, watch)
+    if (edition.following !== null) {
+      validatePublic("following", edition.following);
+    }
+    await tx`INSERT INTO daymark.public_edition (generated, news, watch, following)
       VALUES (${edition.generated}::timestamptz, ${tx.json(edition.news)}, ${
       tx.json(watch)
-    })
+    }, ${edition.following === null ? null : tx.json(edition.following)})
       ON CONFLICT (singleton) DO UPDATE SET generated = EXCLUDED.generated,
-        news = EXCLUDED.news, watch = EXCLUDED.watch`;
+        news = EXCLUDED.news, watch = EXCLUDED.watch,
+        following = COALESCE(EXCLUDED.following, daymark.public_edition.following)`;
     // Keep the existing owner reader and its bookmark lookup current.
     await tx`INSERT INTO daymark.illustrated_edition (generated, news, watch)
       SELECT generated, news, watch FROM daymark.public_edition WHERE singleton
@@ -126,13 +134,13 @@ export async function publishReader(
 }
 
 if (import.meta.main) {
-  if (Deno.args.length !== 2) {
-    throw Error("Usage: publish-reader.ts <news.json> <watch.json>");
+  if (Deno.args.length < 2 || Deno.args.length > 3) {
+    throw Error("Usage: publish-reader.ts <news.json> <watch.json> [following.json]");
   }
-  const [news, watch] = await Promise.all(
+  const [news, watch, following = null] = await Promise.all(
     Deno.args.map(async (path) => JSON.parse(await Deno.readTextFile(path))),
   );
-  const edition = readerPayload(news, watch);
+  const edition = readerPayload(news, watch, following);
   const url = Deno.env.get("OPENBAND_MIGRATION_DATABASE_URL");
   if (!url) throw Error("Missing OPENBAND_MIGRATION_DATABASE_URL.");
   const ref = Deno.env.get("SUPABASE_PROJECT_REF");
