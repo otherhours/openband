@@ -56,10 +56,11 @@ button,input,select {font-family:inherit}
 
 #main {min-height:72vh;padding-block:0 clamp(40px,6vw,80px)}
 .read-tools {display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--border);min-height:51px}
-.subnav {display:flex;align-self:stretch;gap:clamp(15px,2.7vw,38px)}
+.subnav {display:flex;align-self:stretch;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;gap:clamp(15px,2.7vw,38px)}
+.subnav::-webkit-scrollbar {display:none}
 .subnav a {display:inline-flex;align-items:center;min-height:44px;font-size:14px;font-weight:540;white-space:nowrap;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}
 .subnav a[aria-current="page"] {font-weight:710;color:var(--ink);border-color:var(--ink)}
-.filter-trigger {border:0;background:transparent;padding-inline:8px 0}
+.filter-trigger {flex-shrink:0;border:0;background:transparent;padding-inline:8px 0}
 .filter-trigger[aria-expanded="true"],.filter-trigger:hover,.subnav a:hover,.tools summary:hover {color:var(--accent)}
 #filters {margin:12px 0;background:var(--surface-2);border:0}
 .edition-line {margin:clamp(23px,3vw,37px) 0 4px;display:flex;align-items:center;gap:9px;font:600 12px/1.4 var(--mono);color:var(--muted)}
@@ -218,7 +219,7 @@ body[data-view="watch"] .edition-line {margin-top:32px}
 .pick-reason {font:630 14px/1.4 var(--sans);color:var(--accent);margin:0 0 12px}
 .public-issue {display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:15px 0}
 @media(max-width:540px) {
-  [data-public] .subnav {gap:clamp(8px,3vw,14px)}
+  [data-public] .subnav {gap:clamp(8px,2.5vw,14px)}
   [data-public] .subnav a {font-size:clamp(12px,3.25vw,14px)}
   [data-public] .filter-trigger {font-size:0;gap:0;padding:0;min-width:32px}
   .personal-head {margin-bottom:16px}
