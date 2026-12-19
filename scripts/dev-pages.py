@@ -17,15 +17,21 @@ class PublicHandler(Handler):
     lock = Lock()
 
     def api(self, path, query):
-        build = {"/api/public/edition": public_edition.gather, "/api/public/watch": public_edition.watch}.get(path)
-        if not build or query:
+        if path not in {"/api/public/edition", "/api/public/watch", "/api/public/following"} or query:
             return self._send(404, {"error": "Unknown public feed"})
         with self.lock:
             updated, data = self.cache.get(path, (0, None))
             if time.time() - updated > 900:
                 try:
-                    data = build(max_age=900) if build is public_edition.gather else build()
-                    self.cache[path] = (time.time(), data)
+                    if path == "/api/public/watch":
+                        data = public_edition.watch()
+                        self.cache[path] = (time.time(), data)
+                    else:
+                        news, following = public_edition.gather_with_following(max_age=900)
+                        now = time.time()
+                        self.cache["/api/public/edition"] = (now, news)
+                        self.cache["/api/public/following"] = (now, following)
+                        data = news if path == "/api/public/edition" else following
                 except (RuntimeError, OSError):
                     if not data:
                         return self._send(503, {"error": "Feed unavailable"})

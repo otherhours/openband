@@ -46,3 +46,9 @@ export const watch = {
   videos: [{id: "Ab12Cd34Ef5", title: "A walk around the observatory", channel_id: channel.id,
     published: generated, thumbnail: "https://i.ytimg.com/vi/Ab12Cd34Ef5/mqdefault.jpg"}],
 };
+
+export const following = {
+  format: "openband-following-v1",
+  generated: edition.meta.generated,
+  items: [edition.stories[0].articles[0]],
+};

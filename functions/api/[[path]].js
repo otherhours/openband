@@ -108,7 +108,7 @@ export async function onRequest({ request, env }) {
   const headers = new Headers({ Accept: 'application/json', 'x-daymark-proxy-key': secret });
   if (origin === incoming.origin) headers.set('Origin', origin);
   const shared = request.method === 'GET' && !incoming.search &&
-    (incoming.pathname === '/api/public/edition' || incoming.pathname === '/api/public/watch');
+    (incoming.pathname === '/api/public/edition' || incoming.pathname === '/api/public/watch' || incoming.pathname === '/api/public/following');
   const cookies = shared ? '' : sessionCookieHeader(request.headers);
   if (cookies) headers.set('Cookie', cookies);
   if (body) headers.set('Content-Type', 'application/json');

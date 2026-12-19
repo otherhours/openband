@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { validatePublic } from "../supabase/functions/daymark/public-edition.js";
 import { readerPayload } from "../scripts/release/publish-reader.ts";
-import { edition, watch } from "./public_fixture.js";
+import { edition, watch, following } from "./public_fixture.js";
 
 Deno.test("private fields, archive links and invalid nested metadata cannot be published", () => {
   const sanitized = readerPayload(edition, watch);
@@ -23,4 +23,10 @@ Deno.test("private fields, archive links and invalid nested metadata cannot be p
     { ...edition, meta: { ...edition.meta, saved: ["private"] } },
   ]) assert.throws(() => readerPayload(input, watch), /Invalid public/);
   assert.throws(() => readerPayload(edition, { ...watch, preferences: [] }), /Invalid public/);
+  const withFollowing = readerPayload(edition, watch, following);
+  validatePublic("following", withFollowing.following);
+  assert.throws(() => readerPayload(edition, watch, { ...following, format: "bad" }), /Invalid public/);
+  assert.throws(() => readerPayload(edition, watch, { ...following, extra: true }), /Invalid public/);
+  assert.throws(() => readerPayload(edition, watch, { ...following, items: [{ ...article, summary: "copied" }] }), /Invalid public/);
+  assert.throws(() => readerPayload(edition, watch, { ...following, items: [{ ...article, url: "https://archive.is/123" }] }), /Invalid public/);
 });
