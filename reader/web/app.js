@@ -893,6 +893,14 @@ async function openDeepRead(id) {
   readerReady(heading);
 }
 
+function googleNewsLink(title) {
+  const link = el("a", "gnews-handoff", "Open in Google News ↗");
+  link.href = "https://news.google.com/search?q=" + encodeURIComponent(String(title || "").trim()) + "&hl=en-US&gl=US&ceid=US:en";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
 async function openStory(id, compare, articleId, snapshot) {
   const revision = ++readerRevision;
   const current = !snapshot && await Data.story(id);
@@ -913,7 +921,7 @@ async function openStory(id, compare, articleId, snapshot) {
     document.getElementById("reader-tools").appendChild(window.OpenbandSaves.button(story));
     const coverage = el("div", "reader-comparison");
     appendCoverage(coverage, story, selected, heading, current ? Data.bundle.sources : null);
-
+    coverage.append(googleNewsLink(selected.title || story.title));
     coverage.append(local.feedback(story));
     document.getElementById("reader-content").appendChild(coverage);
     readerReady(heading);
@@ -924,6 +932,7 @@ async function openStory(id, compare, articleId, snapshot) {
     $("#reader-tools").append(window.OpenbandSaves.button(story), readerLink("Read story", "#story/" + encodedId));
     const coverage = el("div", "reader-comparison");
     appendCoverage(coverage, story);
+    coverage.append(googleNewsLink(story.title));
     $("#reader-content").appendChild(coverage);
     readerReady(heading);
     return;
@@ -1602,7 +1611,7 @@ function updateChrome() {
 
 // Only news-backed routes wait for the shared edition. A late response must
 // never interrupt local settings, a saved snapshot or the separate video feed.
-const newsViews = new Set(["stories", "blindspots", "reads", "newsletter", "sources", "for-you"]);
+const newsViews = new Set(["stories", "blindspots", "reads", "newsletter", "sources", "for-you", "following"]);
 let loadingNews = false;
 function newsStatus(root) {
   if (loadingNews) {
@@ -1682,7 +1691,7 @@ function show(view) {
   }
   if (!known.includes(view)) view = "stories";
   if (state.view !== view) state.page = 0;
-  if (["stories", "blindspots", "reads", "saved", "for-you"].includes(view)) state.readView = view;
+  if (["stories", "blindspots", "reads", "saved", "for-you", "following"].includes(view)) state.readView = view;
   state.view = state.rendered = view;
   state.epoch++;
   const read = view !== "watch" && view !== "newsletter";
@@ -1720,6 +1729,15 @@ function show(view) {
       hosted: Data.mode === "hosted",
       static: Boolean(local) || Data.mode === "snapshot" || Data.mode === "static",
       edition: Data.bundle?.meta.generated,
+    });
+  } else if (view === "following") {
+    const container = el("div");
+    root.replaceChildren(container);
+    window.OpenbandFollowing.mount(container, {
+      edition: Data.bundle?.meta.generated,
+      sources: Data.bundle?.sources || [],
+      stories: Data.bundle?.stories || [],
+      local,
     });
   } else if (view === "reads") renderDesk().catch(e => { if (state.view === "reads") root.replaceChildren(el("p", "empty", e.message)); });
   else if (view === "saved") {
@@ -1782,7 +1800,7 @@ function readingRoute(fragment) {
 }
 
 const editionTitle = document.title;
-const destinations = {"for-you": "For you", stories: "lineup", blindspots: "blindspots", reads: "deep reads", saved: "saved", watch: "watch", newsletter: "newsletter"};
+const destinations = {"for-you": "For you", following: "following", stories: "lineup", blindspots: "blindspots", reads: "deep reads", saved: "saved", watch: "watch", newsletter: "newsletter"};
 const sessionPrefix = Date.now().toString(36);
 let entryNumber = 0;
 let visit;
