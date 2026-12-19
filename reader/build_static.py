@@ -79,8 +79,9 @@ def main():
                         help="write the two hosted edition JSON files")
     args = parser.parse_args()
     max_age = args.max_age
+    following = None
     if args.edition_data or args.public:
-        bundle = public_edition.gather()
+        bundle, following = public_edition.gather_with_following()
         watch = public_edition.watch()
     else:
         payload = pipeline.load()
@@ -92,10 +93,10 @@ def main():
     if args.edition_data:
         directory = args.edition_data
         directory.mkdir(parents=True, exist_ok=True)
-        for name, value in (("edition.json", bundle), ("watch.json", watch)):
+        for name, value in (("edition.json", bundle), ("watch.json", watch), ("following.json", following)):
             (directory / name).write_text(json.dumps(value, separators=(",", ":")), encoding="utf-8")
         print(f"{len(bundle['stories'])} grouped stories, {len(bundle['reads'])} deep reads, "
-              f"{len(watch['videos'])} creator uploads")
+              f"{len(watch['videos'])} creator uploads, {len(following['items'])} following items")
         return
 
     shutil.copytree(WEB, DOCS, dirs_exist_ok=True)
@@ -110,6 +111,8 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(store_thumbnail, watch["videos"]))
     (DOCS / "watch.json").write_text(json.dumps(watch, separators=(",", ":")), encoding="utf-8")
+    if following is not None:
+        (DOCS / "following.json").write_text(json.dumps(following, separators=(",", ":")), encoding="utf-8")
     edition = export_standalone.export(DOCS, DOCS / export_standalone.EDITION)
 
     size = edition.stat().st_size / 1048576

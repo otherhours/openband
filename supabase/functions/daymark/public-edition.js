@@ -58,8 +58,17 @@ const watch = shape({
   stale_channels: list(channel),
 });
 
+const following = shape({
+  format: v => v === "openband-following-v1",
+  generated: date,
+  items: list(article, 0),
+});
+
+const validators = { news, watch, following };
+
 export function validatePublic(part, data) {
-  if (!(part === "news" ? news : watch)(data)) {
+  const check = Object.hasOwn(validators, part) ? validators[part] : null;
+  if (!check || !check(data)) {
     throw Error("Invalid public " + part + " edition. Refusing to share this payload.");
   }
 }
