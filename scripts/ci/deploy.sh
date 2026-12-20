@@ -2,7 +2,15 @@
 # GitLab holds the production resource group for this entire sequence.
 set -euo pipefail
 
-if [[ ${CI_PROJECT_ID:-} != 89640545 || ${CI_PROJECT_PATH:-} != otherhours/openband ||
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  if [[ ${GITHUB_REPOSITORY:-} != otherhours/openband || ${GITHUB_EVENT_NAME:-} != push ||
+        ${GITHUB_REF:-} != refs/heads/main || -z ${GITHUB_SHA:-} || -z ${GITHUB_RUN_ID:-} ]]; then
+    echo "Release requires a main push on otherhours/openband in GitHub Actions." >&2
+    exit 1
+  fi
+  CI_COMMIT_SHA="$GITHUB_SHA"
+  CI_PIPELINE_ID="$GITHUB_RUN_ID"
+elif [[ ${CI_PROJECT_ID:-} != 89640545 || ${CI_PROJECT_PATH:-} != otherhours/openband ||
       ${CI_DEFAULT_BRANCH:-} != main || ${CI_COMMIT_BRANCH:-} != main ||
       ${CI_COMMIT_REF_PROTECTED:-} != true || ${CI_PIPELINE_SOURCE:-} != push ||
       ${CI_ENVIRONMENT_NAME:-} != production || ${CI_JOB_NAME:-} != deploy-production ]]; then
