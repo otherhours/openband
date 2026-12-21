@@ -31,6 +31,16 @@ window.OpenbandLineup = (() => {
     return element;
   }
 
+  function safeHttpUrl(value) {
+    if (typeof value !== "string" || !value) return null;
+    try {
+      const url = new URL(value);
+      return ["http:", "https:"].includes(url.protocol) ? url.href : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   function button(className, label, action) {
     const control = node("button", className, label);
     control.type = "button";
@@ -307,8 +317,9 @@ window.OpenbandLineup = (() => {
       storyLink.textContent = article.title;
       publisher.textContent = local ? "Read at " + article.source : article.source;
       publisher.dataset.publisher = article.source;
-      if (/^https?:\/\//i.test(article.url || "")) {
-        publisher.href = article.url;
+      const publisherUrl = safeHttpUrl(article.url);
+      if (publisherUrl) {
+        publisher.href = publisherUrl;
         publisher.setAttribute("aria-label", "Read at " + article.source + " (opens in a new tab)");
       } else {
         publisher.removeAttribute("href");

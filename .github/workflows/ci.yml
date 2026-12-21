@@ -134,7 +134,9 @@ jobs:
 
       - name: Run reading checks
         run: |
-          npm install --prefix "$OPENBAND_BROWSER_TOOLS" --no-save --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          mkdir -p "$OPENBAND_BROWSER_TOOLS"
+          cp scripts/ci/browser/package.json scripts/ci/browser/package-lock.json "$OPENBAND_BROWSER_TOOLS/"
+          npm ci --prefix "$OPENBAND_BROWSER_TOOLS" --ignore-scripts --no-audit --no-fund
           node scripts/ci/release-artifact.mjs check
           node scripts/ci/check-reading.mjs
           node scripts/ci/release-artifact.mjs accept
