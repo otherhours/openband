@@ -11,22 +11,34 @@ import {
   openReaderDB,
   parseOpmlUrls,
   removeFeed,
+  setFeedKindOverride,
   setProxyBaseUrl,
   toggleItemSaved,
 } from "./db.ts";
+import { type FeedKind, resolveFeedKind } from "../feeds/classify.ts";
+import { clusterNewsItems } from "../feeds/cluster.ts";
 import { collectTopicOptions, filterItemsByTopicAndQuery } from "../feeds/filter.ts";
 import {
   buildStationShareUrl,
   decodeStation,
   type StationPack,
 } from "../feeds/station.ts";
-import { ICONS, type RowGlyphState, stateGlyphSvg } from "./icons.ts";
+import { ICONS } from "./icons.ts";
 import { fetchTransientStation, refreshAllFeeds, refreshFeed, subscribeToUrl } from "./sync.ts";
+import {
+  type LayoutMode,
+  type MatrixLens,
+  renderEditionView,
+  renderEssaysView,
+  renderMatrixView,
+  type UnifiedViewContext,
+} from "./views.ts";
 
 type ViewMode = "all" | "unread" | "saved";
 type ReaderSize = "small" | "medium" | "large";
 
 const READER_SIZE_KEY = "openband.rss.readerSize";
+const LAYOUT_MODE_KEY = "openband.rss.layoutMode";
 const SIGNAL_PALETTE = [
   "#9ed6ca",
   "#efa679",
@@ -74,26 +86,6 @@ function estimateReadMinutes(item: ItemRecord): number | null {
   return Math.max(1, Math.round(words / 220));
 }
 
-function formatDayLabel(date: Date, now: Date): string {
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const dayDiff = Math.round((startOfToday - startOfDate) / 86_400_000);
-  const formatted = new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-    ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
-  }).format(date);
-
-  if (dayDiff === 0) return `Today · ${formatted}`;
-  if (dayDiff === 1) return `Yesterday · ${formatted}`;
-  return formatted;
-}
-
-function formatDayKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
 function formatRelativeTime(iso: string, nowMs: number): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "";
@@ -116,13 +108,6 @@ function formatClockTime(ms: number | null): string {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(ms));
-}
-
-function rowState(item: ItemRecord): RowGlyphState {
-  if (item.savedAt !== null) return "saved";
-  if (item.readAt !== null) return "read";
-  if (item.isTruncated || !item.bodyHtml) return "truncated";
-  return "unread";
 }
 
 function humanErrorHint(code: string | null, message: string | null): string {
@@ -230,6 +215,15 @@ async function boot() {
   shareCloseBtn.innerHTML = ICONS.close;
 
   let viewMode: ViewMode = "all";
+  let layoutMode: LayoutMode = (() => {
+    try {
+      const saved = localStorage.getItem(LAYOUT_MODE_KEY);
+      if (saved === "edition" || saved === "matrix" || saved === "essays") return saved;
+    } catch { /* ignore */ }
+    return "edition";
+  })();
+  let nextMatrixLens: MatrixLens | undefined;
+  let feedKindOverrides: Record<string, FeedKind> = (await getSettings(db)).feedKindOverrides;
   let activeFeedId: string | undefined;
   let selectedTopics = new Set<string>();
   let keywordQuery = "";
@@ -255,6 +249,81 @@ async function boot() {
     document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((btn) => {
       btn.setAttribute("aria-selected", String(btn.dataset.view === viewMode));
     });
+    document.querySelectorAll<HTMLButtonElement>("[data-layout]").forEach((btn) => {
+      btn.setAttribute("aria-selected", String(btn.dataset.layout === layoutMode));
+    });
+  }
+
+  function setLayoutMode(next: LayoutMode, lens?: MatrixLens) {
+    layoutMode = next;
+    nextMatrixLens = lens;
+    try { localStorage.setItem(LAYOUT_MODE_KEY, next); } catch { /* ignore */ }
+    updateViewTabs();
+    void render();
+  }
+
+  function buildFeedKindMap(feeds: FeedRecord[]): Map<string, FeedKind> {
+    const map = new Map<string, FeedKind>();
+    for (const feed of feeds) {
+      map.set(feed.id, resolveFeedKind(feed.id, feed.feedUrl, feed.title, feedKindOverrides));
+    }
+    return map;
+  }
+
+  function renderUnified(items: ItemRecord[], feeds: FeedRecord[]) {
+    emptyState.hidden = true;
+    folioFooter.hidden = false;
+    const feedKindMap = buildFeedKindMap(feeds);
+    const newsFeeds = feeds.filter((f) => feedKindMap.get(f.id) !== "essay");
+    const newsItems = items.filter((item) => feedKindMap.get(item.feedId) !== "essay");
+    const essayItems = items.filter((item) => feedKindMap.get(item.feedId) === "essay");
+    const clusters = clusterNewsItems(newsItems);
+    const lens = nextMatrixLens;
+    nextMatrixLens = undefined;
+
+    const ctx: UnifiedViewContext = {
+      newsFeeds,
+      clusters,
+      essays: essayItems,
+      feedKindMap,
+      previewMode: previewStation !== null,
+      readTimeLabel: (item) => {
+        const min = estimateReadMinutes(item);
+        return min ? `${min} min read` : null;
+      },
+      relativeTime: (iso) => formatRelativeTime(iso, Date.now()),
+      signalColor,
+      onOpenReader: (item, trigger) => {
+        lastTriggerEl = trigger;
+        void openReadingSheet(item.id);
+      },
+      onOpenExternal: (item) => {
+        if (!previewStation && item.readAt === null) {
+          item.readAt = Date.now();
+          void markItemRead(db, item.id, true, item.readAt);
+        }
+      },
+      onToggleRead: async (item, read) => {
+        await markItemRead(db, item.id, read);
+        await render();
+      },
+      onToggleSave: async (item) => {
+        await toggleItemSaved(db, item.id);
+        await render();
+      },
+      onMarkClusterRead: async (cluster, read) => {
+        for (const member of cluster.items) {
+          await markItemRead(db, member.id, read);
+        }
+        await render();
+      },
+      onSwitchLayout: (next, mLens) => setLayoutMode(next, mLens),
+      initialMatrixLens: lens,
+    };
+
+    if (layoutMode === "matrix") renderMatrixView(ledger, ctx);
+    else if (layoutMode === "essays") renderEssaysView(ledger, ctx);
+    else renderEditionView(ledger, ctx);
   }
 
   function renderSourceRail(feeds: FeedRecord[]) {
@@ -429,156 +498,6 @@ async function boot() {
     emptyState.append(heading, copy, form, errLine, actions, hint);
   }
 
-  function renderLedger(items: ItemRecord[]) {
-    emptyState.hidden = true;
-    ledger.replaceChildren();
-    folioFooter.hidden = false;
-
-    if (items.length === 0) {
-      const msg = el("div", "empty-state");
-      const h = el(
-        "h1",
-        "",
-        viewMode === "saved"
-          ? "No saved dispatches yet."
-          : viewMode === "unread"
-          ? "All caught up for now."
-          : "No dispatches match this filter.",
-      );
-      const p = el(
-        "p",
-        "",
-        viewMode === "saved"
-          ? "Bookmark any dispatch while reading to keep it here permanently."
-          : "Switch back to All or choose another source above.",
-      );
-      const resetBtn = el("button", "btn btn-quiet", "Clear filters");
-      resetBtn.type = "button";
-      resetBtn.addEventListener("click", () => {
-        viewMode = "all";
-        activeFeedId = undefined;
-        selectedTopics.clear();
-        keywordQuery = "";
-        keywordInput.value = "";
-        updateViewTabs();
-        void render();
-      });
-      const actions = el("div", "empty-actions");
-      actions.append(resetBtn);
-      msg.append(h, p, actions);
-      ledger.append(msg);
-      return;
-    }
-
-    const now = new Date();
-    const nowMs = now.getTime();
-    const groups = new Map<string, { label: string; items: ItemRecord[] }>();
-
-    for (const item of items) {
-      const parsed = Date.parse(item.publishedAt);
-      const date = Number.isFinite(parsed) ? new Date(parsed) : now;
-      const key = formatDayKey(date);
-      if (!groups.has(key)) {
-        groups.set(key, { label: formatDayLabel(date, now), items: [] });
-      }
-      groups.get(key)!.items.push(item);
-    }
-
-    for (const [key, group] of groups) {
-      const section = el("section", "day-group");
-      section.dataset.day = key;
-      const header = el("div", "day-heading");
-      header.append(el("h2", "", group.label));
-      section.append(header);
-
-      const list = el("ul", "day-list");
-      for (const item of group.items) {
-        const state = rowState(item);
-        const li = el("li", `dispatch-row is-${state}`);
-        if (item.id === activeItemId) li.classList.add("is-active");
-        li.dataset.itemId = item.id;
-
-        const glyphWrap = el("span", "dispatch-glyph");
-        glyphWrap.title =
-          state === "saved"
-            ? "Saved"
-            : state === "truncated"
-            ? "Excerpt or teaser only"
-            : state === "unread"
-            ? "Unread"
-            : "Read";
-        glyphWrap.innerHTML = stateGlyphSvg(state);
-
-        const main = el("div", "dispatch-main");
-        const titleBtn = el("button", "dispatch-title-btn", item.title);
-        titleBtn.type = "button";
-        titleBtn.addEventListener("click", () => {
-          lastTriggerEl = titleBtn;
-          void openReadingSheet(item.id);
-        });
-
-        const meta = el("div", "dispatch-meta");
-        const pub = el("span", "dispatch-publisher");
-        const dot = el("span", "signal-dot");
-        dot.style.setProperty("--dot-color", signalColor(item.feedId));
-        pub.append(dot, el("span", "", item.publisher));
-        meta.append(pub);
-
-        if (item.author && item.author.toLowerCase() !== item.publisher.toLowerCase()) {
-          meta.append(el("span", "dispatch-dot-sep", "·"), el("span", "", item.author));
-        }
-        const readMin = estimateReadMinutes(item);
-        if (readMin !== null) {
-          meta.append(el("span", "dispatch-dot-sep", "·"), el("span", "", `${readMin} min`));
-        }
-        meta.append(
-          el("span", "dispatch-dot-sep", "·"),
-          el("span", "", formatRelativeTime(item.publishedAt, nowMs)),
-        );
-        if (item.isTruncated || !item.bodyHtml) {
-          meta.append(el("span", "dispatch-dot-sep", "·"), el("span", "dispatch-flag", "excerpt"));
-        }
-
-        main.append(titleBtn, meta);
-        if (item.excerpt) {
-          main.append(el("p", "dispatch-excerpt", item.excerpt));
-        }
-
-        const actions = el("div", "dispatch-actions");
-        if (!previewStation) {
-          const saveBtn = el("button", "icon-btn");
-          saveBtn.type = "button";
-          saveBtn.title = item.savedAt ? "Remove bookmark" : "Save dispatch";
-          saveBtn.setAttribute("aria-label", saveBtn.title);
-          saveBtn.setAttribute("aria-pressed", String(item.savedAt !== null));
-          saveBtn.innerHTML = item.savedAt ? ICONS.bookmarkFilled : ICONS.bookmark;
-          saveBtn.addEventListener("click", async () => {
-            await toggleItemSaved(db, item.id);
-            await render();
-          });
-
-          const readBtn = el("button", "icon-btn");
-          readBtn.type = "button";
-          readBtn.title = item.readAt ? "Mark unread" : "Mark read";
-          readBtn.setAttribute("aria-label", readBtn.title);
-          readBtn.setAttribute("aria-pressed", String(item.readAt !== null));
-          readBtn.innerHTML = item.readAt ? ICONS.checkCircle : ICONS.circle;
-          readBtn.addEventListener("click", async () => {
-            await markItemRead(db, item.id, item.readAt === null);
-            await render();
-          });
-
-          actions.append(saveBtn, readBtn);
-        }
-        li.append(glyphWrap, main, actions);
-        list.append(li);
-      }
-
-      section.append(list);
-      ledger.append(section);
-    }
-  }
-
   function renderManageSources(feeds: FeedRecord[]) {
     manageFeeds.replaceChildren();
     if (feeds.length === 0) {
@@ -613,6 +532,17 @@ async function boot() {
       }
 
       const actions = el("div", "source-item-actions");
+      const currentKind = resolveFeedKind(feed.id, feed.feedUrl, feed.title, feedKindOverrides);
+      const kindBtn = el("button", `kind-pill is-${currentKind}`, currentKind === "essay" ? "Essay" : "News");
+      kindBtn.type = "button";
+      kindBtn.title = "Toggle classification between multi-outlet News and single-author Essay/Substack";
+      kindBtn.addEventListener("click", async () => {
+        const nextKind: FeedKind = currentKind === "essay" ? "news" : "essay";
+        feedKindOverrides = await setFeedKindOverride(db, feed.id, nextKind);
+        showToast(`${feed.title} moved to ${nextKind === "essay" ? "Essays" : "News"}.`);
+        await render();
+      });
+
       const refBtn = el("button", "icon-btn");
       refBtn.type = "button";
       refBtn.title = `Refresh ${feed.title}`;
@@ -644,7 +574,7 @@ async function boot() {
         await render();
       });
 
-      actions.append(refBtn, delBtn);
+      actions.append(kindBtn, refBtn, delBtn);
       row.append(info, actions);
       manageFeeds.append(row);
     }
@@ -979,7 +909,7 @@ async function boot() {
         ledger.replaceChildren(el("p", "empty-hint", "Tuning shared station feeds…"));
         folioFooter.hidden = true;
       } else {
-        renderLedger(visibleItems);
+        renderUnified(visibleItems, currentFeeds);
       }
       if (updateScroll) window.scrollTo({ top: prevScroll });
       return;
@@ -1004,7 +934,7 @@ async function boot() {
     });
     renderFilterRail(baseItems, true);
     visibleItems = filterItemsByTopicAndQuery(baseItems, selectedTopics, keywordQuery).slice(0, 250);
-    renderLedger(visibleItems);
+    renderUnified(visibleItems, currentFeeds);
     if (!manageSheet.hidden) renderManageSources(currentFeeds);
     if (updateScroll) window.scrollTo({ top: prevScroll });
   }
@@ -1083,6 +1013,13 @@ async function boot() {
         keywordInput.blur();
       }
     }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-layout]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.layout as LayoutMode | undefined;
+      if (next === "edition" || next === "matrix" || next === "essays") setLayoutMode(next);
+    });
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((btn) => {
@@ -1288,6 +1225,8 @@ async function boot() {
       void render();
     }
   });
+
+  updateViewTabs();
 
   // Boot into shared station preview if #v1. fragment is present; otherwise instant cache-first render.
   if (window.location.hash.startsWith("#v1.")) {

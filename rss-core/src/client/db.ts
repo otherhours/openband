@@ -1,4 +1,5 @@
 /** Local-first IndexedDB storage for feeds, normalized items, and reader settings. */
+import { type FeedKind, parseKindOverrides } from "../feeds/classify.ts";
 import { escapeHTML } from "../feeds/sanitize.ts";
 import type { FeedErrorCode, FeedFormat, NormalizedItem } from "../feeds/types.ts";
 import { normalizeURL } from "../feeds/url.ts";
@@ -40,6 +41,7 @@ interface SettingRecord {
 
 export interface ReaderSettings {
   proxyBaseUrl: string;
+  feedKindOverrides: Record<string, FeedKind>;
 }
 
 export interface FeedUpsertMeta {
@@ -108,6 +110,7 @@ export async function upsertFeedResult(
   nowMs = Date.now(),
 ): Promise<FeedRecord> {
   const tx = db.transaction(["feeds", "items"], "readwrite");
+  const done = txDone(tx);
   const feedsStore = tx.objectStore("feeds");
   const itemsStore = tx.objectStore("items");
 
@@ -180,23 +183,25 @@ export async function upsertFeedResult(
     }
   }
 
-  await txDone(tx);
+  await done;
   return nextFeed;
 }
 
 export async function getFeed(db: IDBDatabase, feedId: string): Promise<FeedRecord | null> {
   const tx = db.transaction("feeds", "readonly");
+  const done = txDone(tx);
   const result = (await requestToPromise(tx.objectStore("feeds").get(feedId))) as
     | FeedRecord
     | undefined;
-  await txDone(tx);
+  await done;
   return result ?? null;
 }
 
 export async function listFeeds(db: IDBDatabase): Promise<FeedRecord[]> {
   const tx = db.transaction("feeds", "readonly");
+  const done = txDone(tx);
   const all = (await requestToPromise(tx.objectStore("feeds").getAll())) as FeedRecord[];
-  await txDone(tx);
+  await done;
   return all.sort((a, b) => a.title.localeCompare(b.title));
 }
 
@@ -212,13 +217,14 @@ export async function listItems(
   options: ListItemsOptions = {},
 ): Promise<ItemRecord[]> {
   const tx = db.transaction("items", "readonly");
+  const done = txDone(tx);
   const store = tx.objectStore("items");
   const raw = (
     options.feedId
       ? await requestToPromise(store.index("feedId").getAll(options.feedId))
       : await requestToPromise(store.getAll())
   ) as ItemRecord[];
-  await txDone(tx);
+  await done;
 
   let filtered = raw;
   if (options.unreadOnly) filtered = filtered.filter((item) => item.readAt === null);
@@ -234,13 +240,14 @@ export async function markItemRead(
   nowMs = Date.now(),
 ): Promise<void> {
   const tx = db.transaction("items", "readwrite");
+  const done = txDone(tx);
   const store = tx.objectStore("items");
   const existing = (await requestToPromise(store.get(id))) as ItemRecord | undefined;
   if (existing) {
     existing.readAt = read ? (existing.readAt ?? nowMs) : null;
     store.put(existing);
   }
-  await txDone(tx);
+  await done;
 }
 
 export async function toggleItemSaved(
@@ -249,6 +256,7 @@ export async function toggleItemSaved(
   nowMs = Date.now(),
 ): Promise<boolean> {
   const tx = db.transaction("items", "readwrite");
+  const done = txDone(tx);
   const store = tx.objectStore("items");
   const existing = (await requestToPromise(store.get(id))) as ItemRecord | undefined;
   let saved = false;
@@ -257,35 +265,62 @@ export async function toggleItemSaved(
     existing.savedAt = saved ? nowMs : null;
     store.put(existing);
   }
-  await txDone(tx);
+  await done;
   return saved;
 }
 
 export async function removeFeed(db: IDBDatabase, feedId: string): Promise<void> {
   const tx = db.transaction(["feeds", "items"], "readwrite");
+  const done = txDone(tx);
   tx.objectStore("feeds").delete(feedId);
   const itemsStore = tx.objectStore("items");
   const keys = await requestToPromise(itemsStore.index("feedId").getAllKeys(feedId));
   for (const key of keys) {
     itemsStore.delete(key);
   }
-  await txDone(tx);
+  await done;
 }
 
 export async function getSettings(db: IDBDatabase): Promise<ReaderSettings> {
   const tx = db.transaction("settings", "readonly");
-  const record = (await requestToPromise(
-    tx.objectStore("settings").get("proxyBaseUrl"),
-  )) as SettingRecord | undefined;
-  await txDone(tx);
-  return { proxyBaseUrl: record?.value ?? "" };
+  const done = txDone(tx);
+  const store = tx.objectStore("settings");
+  const [proxy, kinds] = (await Promise.all([
+    requestToPromise(store.get("proxyBaseUrl")),
+    requestToPromise(store.get("feedKindOverrides")),
+  ])) as [SettingRecord | undefined, SettingRecord | undefined];
+  await done;
+  return {
+    proxyBaseUrl: proxy?.value ?? "",
+    feedKindOverrides: parseKindOverrides(kinds?.value),
+  };
+}
+
+export async function setFeedKindOverride(
+  db: IDBDatabase,
+  feedId: string,
+  kind: FeedKind | null,
+): Promise<Record<string, FeedKind>> {
+  const current = (await getSettings(db)).feedKindOverrides;
+  const next: Record<string, FeedKind> = { ...current };
+  if (kind === "news" || kind === "essay") next[feedId] = kind;
+  else delete next[feedId];
+  const tx = db.transaction("settings", "readwrite");
+  const done = txDone(tx);
+  tx.objectStore("settings").put({
+    key: "feedKindOverrides",
+    value: JSON.stringify(next),
+  } satisfies SettingRecord);
+  await done;
+  return next;
 }
 
 export async function setProxyBaseUrl(db: IDBDatabase, value: string): Promise<void> {
   const cleaned = value.trim().replace(/\/+$/, "");
   const tx = db.transaction("settings", "readwrite");
+  const done = txDone(tx);
   tx.objectStore("settings").put({ key: "proxyBaseUrl", value: cleaned } satisfies SettingRecord);
-  await txDone(tx);
+  await done;
 }
 
 export async function exportSubscriptionsJson(db: IDBDatabase): Promise<string> {

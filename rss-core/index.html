@@ -8,6 +8,7 @@
     <title>openband — Dispatch Folio</title>
     <link rel="icon" type="image/svg+xml" href="/mark.svg" />
     <link rel="stylesheet" href="/src/client/style.css" />
+    <link rel="stylesheet" href="/src/client/views.css" />
   </head>
   <body>
     <a class="skip-link" href="#folio">Skip to dispatches</a>
@@ -18,6 +19,12 @@
           <img src="/mark.svg" width="24" height="24" alt="" />
           <span>openband</span>
         </a>
+
+        <div class="layout-switch" role="tablist" aria-label="Layout">
+          <button type="button" role="tab" id="layout-edition" data-layout="edition" aria-selected="true">Edition</button>
+          <button type="button" role="tab" id="layout-matrix" data-layout="matrix" aria-selected="false">Matrix</button>
+          <button type="button" role="tab" id="layout-essays" data-layout="essays" aria-selected="false">Essays</button>
+        </div>
 
         <div class="view-switch" role="tablist" aria-label="Reading view">
           <button type="button" role="tab" id="view-all" data-view="all" aria-selected="true">All</button>
