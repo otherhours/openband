@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Openband RSS Core Harness</title>
+  </head>
+  <body>
+    <main>
+      <h1>Openband RSS Core (Functional Harness)</h1>
+      <p>Minimal unstyled harness to verify CORS proxy, autodiscovery, 304 caching, and local IndexedDB storage.</p>
+
+      <section>
+        <form id="subscribe-form">
+          <label for="feed-url">Site or Feed URL:</label>
+          <input id="feed-url" type="text" placeholder="on.substack.com" size="42" required />
+          <button type="submit">Subscribe</button>
+        </form>
+        <p id="status" aria-live="polite"></p>
+      </section>
+
+      <section>
+        <button id="refresh-all" type="button">Refresh All (force)</button>
+        <button id="export-opml" type="button">Export OPML</button>
+        <label for="proxy-base">Proxy override:</label>
+        <input id="proxy-base" type="text" placeholder="(same-origin)" size="28" />
+        <button id="save-proxy" type="button">Save</button>
+      </section>
+
+      <section>
+        <h2>Subscriptions</h2>
+        <div id="feeds"></div>
+      </section>
+
+      <section>
+        <h2>Stored Items (<span id="item-count">0</span>)</h2>
+        <div id="items"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>
