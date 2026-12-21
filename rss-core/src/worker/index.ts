@@ -27,9 +27,14 @@ export interface WaitUntilContext {
   waitUntil(promise: Promise<unknown>): void;
 }
 
+export interface EdgeCache {
+  match(request: Request): Promise<Response | undefined>;
+  put(request: Request, response: Response): Promise<void>;
+}
+
 export interface WorkerDeps {
   fetchImpl?: typeof fetch;
-  cache?: Cache | null;
+  cache?: EdgeCache | null;
   dnsGuard?: DnsGuard;
   nowMs?: () => number;
 }
@@ -38,9 +43,9 @@ const FEED_EDGE_TTL_SECONDS = 600;
 const NEGATIVE_ERROR_TTL_SECONDS = 60;
 const CACHE_KEY_ORIGIN = "https://feed-cache.internal/v1/feed";
 
-function getEdgeCache(deps?: WorkerDeps): Cache | null {
+function getEdgeCache(deps?: WorkerDeps): EdgeCache | null {
   if (deps && "cache" in deps) return deps.cache ?? null;
-  const globalCaches = (globalThis as { caches?: { default?: Cache } }).caches;
+  const globalCaches = (globalThis as { caches?: { default?: EdgeCache } }).caches;
   return globalCaches?.default ?? null;
 }
 

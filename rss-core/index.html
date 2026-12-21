@@ -3,40 +3,179 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Openband RSS Core Harness</title>
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#142d23" />
+    <title>openband — Dispatch Folio</title>
+    <link rel="icon" type="image/svg+xml" href="/mark.svg" />
+    <link rel="stylesheet" href="/src/client/style.css" />
   </head>
   <body>
-    <main>
-      <h1>Openband RSS Core (Functional Harness)</h1>
-      <p>Minimal unstyled harness to verify CORS proxy, autodiscovery, 304 caching, and local IndexedDB storage.</p>
+    <a class="skip-link" href="#folio">Skip to dispatches</a>
 
-      <section>
-        <form id="subscribe-form">
-          <label for="feed-url">Site or Feed URL:</label>
-          <input id="feed-url" type="text" placeholder="on.substack.com" size="42" required />
-          <button type="submit">Subscribe</button>
-        </form>
-        <p id="status" aria-live="polite"></p>
-      </section>
+    <header class="masthead">
+      <div class="masthead-inner">
+        <a class="brand" href="#top" id="brand-reset" aria-label="openband — show all dispatches">
+          <img src="/mark.svg" width="24" height="24" alt="" />
+          <span>openband</span>
+        </a>
 
-      <section>
-        <button id="refresh-all" type="button">Refresh All (force)</button>
-        <button id="export-opml" type="button">Export OPML</button>
-        <label for="proxy-base">Proxy override:</label>
-        <input id="proxy-base" type="text" placeholder="(same-origin)" size="28" />
-        <button id="save-proxy" type="button">Save</button>
-      </section>
+        <div class="view-switch" role="tablist" aria-label="Reading view">
+          <button type="button" role="tab" id="view-all" data-view="all" aria-selected="true">All</button>
+          <button type="button" role="tab" id="view-unread" data-view="unread" aria-selected="false">Unread</button>
+          <button type="button" role="tab" id="view-saved" data-view="saved" aria-selected="false">Saved</button>
+        </div>
 
-      <section>
-        <h2>Subscriptions</h2>
-        <div id="feeds"></div>
-      </section>
+        <div class="masthead-actions">
+          <button type="button" class="btn btn-quiet" id="btn-refresh" aria-label="Refresh all feeds">
+            <span class="btn-icon" data-icon="refresh"></span>
+            <span class="btn-label">Refresh</span>
+          </button>
+          <button type="button" class="btn btn-quiet" id="btn-manage" aria-label="Manage sources and settings">
+            <span class="btn-icon" data-icon="sliders"></span>
+            <span class="btn-label">Sources</span>
+          </button>
+          <button type="button" class="btn btn-primary" id="btn-add">
+            <span class="btn-icon" data-icon="plus"></span>
+            <span class="btn-label">Add feed</span>
+          </button>
+        </div>
+      </div>
 
-      <section>
-        <h2>Stored Items (<span id="item-count">0</span>)</h2>
-        <div id="items"></div>
-      </section>
+      <nav class="source-rail-wrap" aria-label="Filter by source">
+        <div class="source-rail" id="source-rail"></div>
+      </nav>
+    </header>
+
+    <main id="folio" class="folio-shell" tabindex="-1">
+      <section class="sync-banner" id="sync-banner" hidden aria-live="polite"></section>
+      <section class="empty-state" id="empty-state" hidden></section>
+      <section class="ledger" id="ledger" aria-label="Dispatches by day"></section>
+      <footer class="folio-footer" id="folio-footer" hidden>
+        <p class="footer-note">Stored locally in your browser via IndexedDB. Zero accounts, zero tracking.</p>
+        <div class="footer-shortcuts" aria-label="Keyboard shortcuts">
+          <span><kbd>j</kbd>/<kbd>k</kbd> move</span>
+          <span><kbd>m</kbd> read</span>
+          <span><kbd>s</kbd> save</span>
+          <span><kbd>o</kbd> original</span>
+          <span><kbd>a</kbd> add</span>
+        </div>
+      </footer>
     </main>
+
+    <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+
+    <aside
+      class="sheet reading-sheet"
+      id="reading-sheet"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sheet-title"
+      hidden
+    >
+      <div class="sheet-bar">
+        <div class="sheet-source">
+          <span class="signal-dot" id="sheet-dot"></span>
+          <span id="sheet-publisher"></span>
+        </div>
+        <div class="sheet-controls">
+          <button type="button" class="icon-btn" id="sheet-size" title="Cycle reading text size" aria-label="Cycle reading text size">Aa</button>
+          <button type="button" class="icon-btn" id="sheet-save" title="Save dispatch (s)" aria-label="Save dispatch" aria-pressed="false"></button>
+          <button type="button" class="icon-btn" id="sheet-read" title="Toggle read (m)" aria-label="Toggle read state" aria-pressed="false"></button>
+          <a class="icon-btn" id="sheet-external" href="#" target="_blank" rel="noopener noreferrer" title="Open original (o)" aria-label="Open original article"></a>
+          <button type="button" class="icon-btn" id="sheet-close" title="Close (Esc)" aria-label="Close reading sheet"></button>
+        </div>
+      </div>
+
+      <div class="sheet-scroll" id="sheet-scroll">
+        <article class="article" id="sheet-article">
+          <header class="article-header">
+            <h1 id="sheet-title"></h1>
+            <p class="article-meta" id="sheet-meta"></p>
+          </header>
+          <figure class="article-hero" id="sheet-hero" hidden></figure>
+          <div class="article-body" id="sheet-body"></div>
+          <div class="teaser-notice" id="sheet-teaser" hidden>
+            <p id="sheet-teaser-copy"></p>
+            <a class="btn btn-primary" id="sheet-teaser-link" href="#" target="_blank" rel="noopener noreferrer"></a>
+          </div>
+          <nav class="article-pager" aria-label="Adjacent dispatches">
+            <button type="button" class="pager-btn" id="sheet-prev"></button>
+            <button type="button" class="pager-btn pager-next" id="sheet-next"></button>
+          </nav>
+        </article>
+      </div>
+    </aside>
+
+    <aside
+      class="sheet manage-sheet"
+      id="manage-sheet"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="manage-title"
+      hidden
+    >
+      <div class="sheet-bar">
+        <h2 class="sheet-heading" id="manage-title">Sources &amp; local data</h2>
+        <button type="button" class="icon-btn" id="manage-close" aria-label="Close sources sheet"></button>
+      </div>
+      <div class="sheet-scroll manage-scroll">
+        <section class="manage-section">
+          <h3 class="manage-label">Subscriptions</h3>
+          <div id="manage-feeds"></div>
+        </section>
+
+        <section class="manage-section">
+          <h3 class="manage-label">Backup &amp; portability</h3>
+          <div class="manage-row-actions">
+            <label class="btn btn-quiet file-btn">
+              Import OPML
+              <input type="file" id="import-opml" accept=".opml,.xml,text/xml,application/xml" hidden />
+            </label>
+            <button type="button" class="btn btn-quiet" id="export-opml">Export OPML</button>
+            <button type="button" class="btn btn-quiet" id="export-json">Export JSON</button>
+          </div>
+        </section>
+
+        <section class="manage-section">
+          <h3 class="manage-label">Proxy override</h3>
+          <p class="manage-help">
+            Optional endpoint for bot-challenged feeds (e.g., your own Worker or local bridge). Leave blank to use this site's same-origin <code>/api</code>.
+          </p>
+          <form class="inline-form" id="proxy-form">
+            <input id="proxy-input" type="url" placeholder="https://my-proxy.example.com" aria-label="Custom proxy base URL" />
+            <button type="submit" class="btn btn-quiet">Save</button>
+          </form>
+        </section>
+      </div>
+    </aside>
+
+    <dialog class="add-dialog" id="add-dialog" aria-labelledby="add-dialog-title">
+      <form class="add-dialog-form" id="add-form">
+        <div class="add-dialog-head">
+          <h2 id="add-dialog-title">Add a feed or site</h2>
+          <button type="button" class="icon-btn" id="add-close" aria-label="Close add feed dialog"></button>
+        </div>
+        <p class="add-dialog-help">
+          Paste any Substack, blog homepage, or RSS/Atom/JSON Feed URL. Feeds are discovered automatically.
+        </p>
+        <div class="inline-form">
+          <input
+            id="add-input"
+            type="text"
+            inputmode="url"
+            autocomplete="url"
+            placeholder="construction-physics.com"
+            aria-label="Website or feed URL"
+            required
+          />
+          <button type="submit" class="btn btn-primary" id="add-submit">Subscribe</button>
+        </div>
+        <p class="add-dialog-error" id="add-error" role="alert" hidden></p>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
     <script type="module" src="/src/client/main.ts"></script>
   </body>
 </html>
