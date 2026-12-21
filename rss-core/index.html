@@ -48,6 +48,22 @@
       <nav class="source-rail-wrap" aria-label="Filter by source">
         <div class="source-rail" id="source-rail"></div>
       </nav>
+
+      <div class="filter-rail-wrap" id="filter-rail-wrap" hidden>
+        <div class="filter-rail">
+          <div class="topic-rail" id="topic-rail" role="group" aria-label="Filter by topic"></div>
+          <div class="keyword-filter">
+            <input
+              id="keyword-input"
+              type="search"
+              placeholder="Filter topics or keywords…"
+              aria-label="Filter dispatches by keyword"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+        </div>
+      </div>
     </header>
 
     <main id="folio" class="folio-shell" tabindex="-1">

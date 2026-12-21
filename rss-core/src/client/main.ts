@@ -14,6 +14,7 @@ import {
   setProxyBaseUrl,
   toggleItemSaved,
 } from "./db.ts";
+import { collectTopicOptions, filterItemsByTopicAndQuery } from "../feeds/filter.ts";
 import {
   buildStationShareUrl,
   decodeStation,
@@ -170,6 +171,9 @@ async function boot() {
   });
 
   const sourceRail = document.getElementById("source-rail") as HTMLElement;
+  const filterRailWrap = document.getElementById("filter-rail-wrap") as HTMLElement;
+  const topicRail = document.getElementById("topic-rail") as HTMLElement;
+  const keywordInput = document.getElementById("keyword-input") as HTMLInputElement;
   const stationBanner = document.getElementById("station-banner") as HTMLElement;
   const syncBanner = document.getElementById("sync-banner") as HTMLElement;
   const emptyState = document.getElementById("empty-state") as HTMLElement;
@@ -227,6 +231,8 @@ async function boot() {
 
   let viewMode: ViewMode = "all";
   let activeFeedId: string | undefined;
+  let selectedTopics = new Set<string>();
+  let keywordQuery = "";
   let activeItemId: string | null = null;
   let lastTriggerEl: HTMLElement | null = null;
   let currentFeeds: FeedRecord[] = [];
@@ -260,6 +266,7 @@ async function boot() {
     allChip.setAttribute("aria-pressed", String(activeFeedId === undefined));
     allChip.addEventListener("click", () => {
       activeFeedId = undefined;
+      selectedTopics.clear();
       void render();
     });
     sourceRail.append(allChip);
@@ -277,9 +284,44 @@ async function boot() {
       chip.append(dot, el("span", "", feed.title || feed.feedUrl));
       chip.addEventListener("click", () => {
         activeFeedId = activeFeedId === feed.id ? undefined : feed.id;
+        selectedTopics.clear();
         void render();
       });
       sourceRail.append(chip);
+    }
+  }
+
+  function renderFilterRail(baseItems: ItemRecord[], hasFeeds: boolean) {
+    filterRailWrap.hidden = !hasFeeds;
+    topicRail.replaceChildren();
+    if (!hasFeeds) return;
+
+    const options = collectTopicOptions(baseItems, 12);
+    if (options.length === 0 && selectedTopics.size === 0) return;
+
+    for (const option of options) {
+      const chip = el("button", "topic-chip", option.label);
+      chip.type = "button";
+      chip.setAttribute("aria-pressed", String(selectedTopics.has(option.key)));
+      chip.addEventListener("click", () => {
+        if (selectedTopics.has(option.key)) {
+          selectedTopics.delete(option.key);
+        } else {
+          selectedTopics.add(option.key);
+        }
+        void render(false);
+      });
+      topicRail.append(chip);
+    }
+
+    if (selectedTopics.size > 0) {
+      const clearChip = el("button", "topic-chip", "Clear topics");
+      clearChip.type = "button";
+      clearChip.addEventListener("click", () => {
+        selectedTopics.clear();
+        void render(false);
+      });
+      topicRail.append(clearChip);
     }
   }
 
@@ -410,11 +452,14 @@ async function boot() {
           ? "Bookmark any dispatch while reading to keep it here permanently."
           : "Switch back to All or choose another source above.",
       );
-      const resetBtn = el("button", "btn btn-quiet", "Show all dispatches");
+      const resetBtn = el("button", "btn btn-quiet", "Clear filters");
       resetBtn.type = "button";
       resetBtn.addEventListener("click", () => {
         viewMode = "all";
         activeFeedId = undefined;
+        selectedTopics.clear();
+        keywordQuery = "";
+        keywordInput.value = "";
         updateViewTabs();
         void render();
       });
@@ -924,10 +969,11 @@ async function boot() {
       shareBtn.hidden = previewStation.pack.feeds.length === 0;
       renderSourceRail(currentFeeds);
       renderSyncBanner(currentFeeds);
-      const filtered = previewStation.items.filter((item) =>
+      const baseItems = previewStation.items.filter((item) =>
         activeFeedId ? item.feedId === activeFeedId : true
       );
-      visibleItems = filtered.slice(0, 250);
+      renderFilterRail(baseItems, previewStation.pack.feeds.length > 0);
+      visibleItems = filterItemsByTopicAndQuery(baseItems, selectedTopics, keywordQuery).slice(0, 250);
       if (previewStation.loading && visibleItems.length === 0) {
         emptyState.hidden = true;
         ledger.replaceChildren(el("p", "empty-hint", "Tuning shared station feeds…"));
@@ -946,16 +992,18 @@ async function boot() {
 
     if (currentFeeds.length === 0) {
       visibleItems = [];
+      renderFilterRail([], false);
       renderEmptyWelcome();
       return;
     }
 
-    visibleItems = await listItems(db, {
+    const baseItems = await listItems(db, {
       feedId: activeFeedId,
       unreadOnly: viewMode === "unread",
       savedOnly: viewMode === "saved",
-      limit: 250,
     });
+    renderFilterRail(baseItems, true);
+    visibleItems = filterItemsByTopicAndQuery(baseItems, selectedTopics, keywordQuery).slice(0, 250);
     renderLedger(visibleItems);
     if (!manageSheet.hidden) renderManageSources(currentFeeds);
     if (updateScroll) window.scrollTo({ top: prevScroll });
@@ -1013,9 +1061,28 @@ async function boot() {
     e.preventDefault();
     viewMode = "all";
     activeFeedId = undefined;
+    selectedTopics.clear();
+    keywordQuery = "";
+    keywordInput.value = "";
     updateViewTabs();
     window.scrollTo({ top: 0, behavior: "smooth" });
     void render();
+  });
+
+  keywordInput.addEventListener("input", () => {
+    keywordQuery = keywordInput.value;
+    void render(false);
+  });
+  keywordInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      if (keywordInput.value) {
+        keywordInput.value = "";
+        keywordQuery = "";
+        void render(false);
+      } else {
+        keywordInput.blur();
+      }
+    }
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((btn) => {
@@ -1174,6 +1241,11 @@ async function boot() {
     if (event.key === "a") {
       event.preventDefault();
       openAddDialog();
+      return;
+    }
+    if (event.key === "/" && !filterRailWrap.hidden) {
+      event.preventDefault();
+      keywordInput.focus();
       return;
     }
 
