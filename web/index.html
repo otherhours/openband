@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Openband</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#clusters">
+        <img src="mark.svg" width="32" height="32" alt="">
+        <span>Openband</span>
+      </a>
+      <nav class="tabs" aria-label="Views">
+        <button class="tab" data-tab="clusters" type="button">Clusters</button>
+        <button class="tab" data-tab="matrix" type="button">Matrix</button>
+        <button class="tab" data-tab="coverage" type="button">Coverage</button>
+        <button class="tab" data-tab="sources" type="button">Sources</button>
+      </nav>
+      <div class="actions">
+        <span id="freshness" class="freshness"></span>
+        <button id="refresh" class="btn" type="button">Refresh feeds</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="banner" class="banner" hidden></div>
+
+    <section id="view-clusters" class="view" hidden>
+      <form id="filters" class="panel" autocomplete="off">
+        <input id="q" class="search" type="search" placeholder="Search headlines or outlets…" aria-label="Search clusters">
+        <label class="field">Sort
+          <select id="sort">
+            <option value="rank">Top ranked</option>
+            <option value="newest">Newest</option>
+            <option value="outlets">Most outlets</option>
+            <option value="left">Most left-covered</option>
+            <option value="right">Most right-covered</option>
+          </select>
+        </label>
+        <label class="field">Blindspot
+          <select id="blindspot">
+            <option value="">Any</option>
+            <option value="any">Flagged only</option>
+            <option value="left">Left blindspot</option>
+            <option value="right">Right blindspot</option>
+          </select>
+        </label>
+        <label class="field">Min outlets
+          <select id="min_outlets">
+            <option value="2">2+</option>
+            <option value="3">3+</option>
+            <option value="5">5+</option>
+            <option value="8">8+</option>
+          </select>
+        </label>
+        <span id="result-count" class="result-count"></span>
+      </form>
+      <div id="clusters-list"></div>
+    </section>
+
+    <section id="view-story" class="view" hidden>
+      <button id="back-to-clusters" class="btn ghost" type="button">← Back to clusters</button>
+      <div id="story-detail"></div>
+    </section>
+
+    <section id="view-matrix" class="view" hidden>
+      <div id="matrix-body"></div>
+    </section>
+
+    <section id="view-coverage" class="view" hidden>
+      <div id="coverage-body"></div>
+    </section>
+
+    <section id="view-sources" class="view" hidden>
+      <div class="panel">
+        <input id="source-q" class="search" type="search" placeholder="Search outlets, owners, or countries…" aria-label="Search sources">
+        <label class="field">Status
+          <select id="source-status">
+            <option value="">All</option>
+            <option value="ok">Active</option>
+            <option value="error">Issues / empty</option>
+          </select>
+        </label>
+        <span id="source-count" class="result-count"></span>
+      </div>
+      <div id="sources-body"></div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,9 +1,0 @@
-{
-  "name": "@openband/astro-word-diff",
-  "version": "1.0.0",
-  "private": true,
-  "type": "module",
-  "license": "BSD-3-Clause",
-  "description": "Word comparison from jsdiff 9.0.0 for Astro's integration config preview",
-  "exports": "./index.js"
-}
