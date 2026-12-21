@@ -1,5 +1,4 @@
 import gzip
-import pathlib
 import sys
 import tempfile
 import unittest
@@ -7,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import feeds
 import sources

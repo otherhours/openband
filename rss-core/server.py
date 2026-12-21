@@ -161,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/refresh":
             threading.Thread(target=refresh, daemon=True).start()
             return self._send(202, {"status": "refreshing"})
-        self._send(404, {"error": "not found"})
+        return self._send(404, {"error": "not found"})
 
     def do_HEAD(self):
         self.do_GET()
@@ -304,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
         if ctype.startswith("text/") or ctype.endswith(("javascript", "json", "svg+xml")):
             ctype += "; charset=utf-8"
         cache = "public, max-age=86400" if clean.startswith("fonts/") else "no-cache"
-        self._send(200, body, ctype, cache=cache)
+        return self._send(200, body, ctype, cache=cache)
 
 
 def main():
