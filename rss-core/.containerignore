@@ -1,0 +1,9 @@
+node_modules
+dist
+dist-server
+.wrangler
+.impeccable
+.dev.vars
+._*
+**/._*
+.DS_Store

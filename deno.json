@@ -1,3 +1,4 @@
 {
-  "nodeModulesDir": "none"
+  "nodeModulesDir": "none",
+  "exclude": ["rss-core"]
 }
