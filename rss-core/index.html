@@ -26,6 +26,10 @@
         </div>
 
         <div class="masthead-actions">
+          <button type="button" class="btn btn-quiet" id="btn-share" aria-label="Share current feeds as a station link" hidden>
+            <span class="btn-icon" data-icon="share"></span>
+            <span class="btn-label">Share</span>
+          </button>
           <button type="button" class="btn btn-quiet" id="btn-refresh" aria-label="Refresh all feeds">
             <span class="btn-icon" data-icon="refresh"></span>
             <span class="btn-label">Refresh</span>
@@ -47,6 +51,7 @@
     </header>
 
     <main id="folio" class="folio-shell" tabindex="-1">
+      <section class="station-banner" id="station-banner" hidden aria-live="polite"></section>
       <section class="sync-banner" id="sync-banner" hidden aria-live="polite"></section>
       <section class="empty-state" id="empty-state" hidden></section>
       <section class="ledger" id="ledger" aria-label="Dispatches by day"></section>
@@ -127,6 +132,7 @@
         <section class="manage-section">
           <h3 class="manage-label">Backup &amp; portability</h3>
           <div class="manage-row-actions">
+            <button type="button" class="btn btn-quiet" id="manage-share">Share station URL</button>
             <label class="btn btn-quiet file-btn">
               Import OPML
               <input type="file" id="import-opml" accept=".opml,.xml,text/xml,application/xml" hidden />
@@ -172,6 +178,38 @@
         </div>
         <p class="add-dialog-error" id="add-error" role="alert" hidden></p>
       </form>
+    </dialog>
+
+    <dialog class="add-dialog share-dialog" id="share-dialog" aria-labelledby="share-dialog-title">
+      <div class="add-dialog-form">
+        <div class="add-dialog-head">
+          <h2 id="share-dialog-title">Share this station</h2>
+          <button type="button" class="icon-btn" id="share-close" aria-label="Close share dialog"></button>
+        </div>
+        <p class="add-dialog-help">
+          Your feed list is compressed directly into the URL fragment (<code>#v1.</code>). Nothing is sent to or stored on a server.
+        </p>
+        <label class="share-field-label" for="share-title-input">Station name</label>
+        <input
+          id="share-title-input"
+          class="share-input"
+          type="text"
+          maxlength="80"
+          placeholder="Morning Dial"
+          aria-label="Station name"
+        />
+        <label class="share-field-label" for="share-url-output">Shareable URL</label>
+        <div class="inline-form">
+          <input
+            id="share-url-output"
+            type="text"
+            readonly
+            aria-label="Generated station share URL"
+          />
+          <button type="button" class="btn btn-primary" id="share-copy">Copy link</button>
+        </div>
+        <p class="share-meta" id="share-meta"></p>
+      </div>
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

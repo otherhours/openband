@@ -397,6 +397,73 @@ img {
   gap: 10px;
 }
 
+.station-banner {
+  margin-bottom: 22px;
+  padding: 14px 18px;
+  border: 1px solid rgba(228, 219, 140, 0.5);
+  border-radius: 8px;
+  background: var(--masthead);
+  color: var(--text);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+
+.station-banner-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.station-banner-title {
+  font: 580 1.08rem/1.25 var(--serif);
+  color: var(--lime);
+}
+
+.station-banner-sub {
+  font-size: 0.84rem;
+  color: var(--soft);
+}
+
+.station-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.share-field-label {
+  font: 600 0.76rem/1.2 var(--mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--lime);
+  margin-top: 2px;
+}
+
+.share-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--inset);
+  color: var(--text);
+  font-size: 0.92rem;
+}
+
+.share-meta {
+  font: 0.8rem/1.4 var(--mono);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.share-meta.is-long {
+  color: var(--orange);
+}
+
 .sync-banner.has-warning {
   border-color: rgba(244, 183, 109, 0.55);
   color: var(--text);

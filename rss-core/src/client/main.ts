@@ -14,8 +14,13 @@ import {
   setProxyBaseUrl,
   toggleItemSaved,
 } from "./db.ts";
+import {
+  buildStationShareUrl,
+  decodeStation,
+  type StationPack,
+} from "../feeds/station.ts";
 import { ICONS, type RowGlyphState, stateGlyphSvg } from "./icons.ts";
-import { refreshAllFeeds, refreshFeed, subscribeToUrl } from "./sync.ts";
+import { fetchTransientStation, refreshAllFeeds, refreshFeed, subscribeToUrl } from "./sync.ts";
 
 type ViewMode = "all" | "unread" | "saved";
 type ReaderSize = "small" | "medium" | "large";
@@ -165,10 +170,12 @@ async function boot() {
   });
 
   const sourceRail = document.getElementById("source-rail") as HTMLElement;
+  const stationBanner = document.getElementById("station-banner") as HTMLElement;
   const syncBanner = document.getElementById("sync-banner") as HTMLElement;
   const emptyState = document.getElementById("empty-state") as HTMLElement;
   const ledger = document.getElementById("ledger") as HTMLElement;
   const folioFooter = document.getElementById("folio-footer") as HTMLElement;
+  const shareBtn = document.getElementById("btn-share") as HTMLButtonElement;
   const refreshBtn = document.getElementById("btn-refresh") as HTMLButtonElement;
   const refreshIcon = refreshBtn.querySelector(".btn-icon") as HTMLElement;
 
@@ -204,12 +211,19 @@ async function boot() {
   const addSubmit = document.getElementById("add-submit") as HTMLButtonElement;
   const addError = document.getElementById("add-error") as HTMLElement;
   const addCloseBtn = document.getElementById("add-close") as HTMLButtonElement;
+  const shareDialog = document.getElementById("share-dialog") as HTMLDialogElement;
+  const shareCloseBtn = document.getElementById("share-close") as HTMLButtonElement;
+  const shareTitleInput = document.getElementById("share-title-input") as HTMLInputElement;
+  const shareUrlOutput = document.getElementById("share-url-output") as HTMLInputElement;
+  const shareCopyBtn = document.getElementById("share-copy") as HTMLButtonElement;
+  const shareMeta = document.getElementById("share-meta") as HTMLElement;
   const toastEl = document.getElementById("toast") as HTMLElement;
 
   sheetExternal.innerHTML = ICONS.external;
   sheetCloseBtn.innerHTML = ICONS.close;
   manageCloseBtn.innerHTML = ICONS.close;
   addCloseBtn.innerHTML = ICONS.close;
+  shareCloseBtn.innerHTML = ICONS.close;
 
   let viewMode: ViewMode = "all";
   let activeFeedId: string | undefined;
@@ -217,6 +231,7 @@ async function boot() {
   let lastTriggerEl: HTMLElement | null = null;
   let currentFeeds: FeedRecord[] = [];
   let visibleItems: ItemRecord[] = [];
+  let previewStation: { pack: StationPack; feeds: FeedRecord[]; items: ItemRecord[]; loading: boolean } | null = null;
   let isRefreshing = false;
   let toastTimer: number | null = null;
 
@@ -485,29 +500,31 @@ async function boot() {
         }
 
         const actions = el("div", "dispatch-actions");
-        const saveBtn = el("button", "icon-btn");
-        saveBtn.type = "button";
-        saveBtn.title = item.savedAt ? "Remove bookmark" : "Save dispatch";
-        saveBtn.setAttribute("aria-label", saveBtn.title);
-        saveBtn.setAttribute("aria-pressed", String(item.savedAt !== null));
-        saveBtn.innerHTML = item.savedAt ? ICONS.bookmarkFilled : ICONS.bookmark;
-        saveBtn.addEventListener("click", async () => {
-          await toggleItemSaved(db, item.id);
-          await render();
-        });
+        if (!previewStation) {
+          const saveBtn = el("button", "icon-btn");
+          saveBtn.type = "button";
+          saveBtn.title = item.savedAt ? "Remove bookmark" : "Save dispatch";
+          saveBtn.setAttribute("aria-label", saveBtn.title);
+          saveBtn.setAttribute("aria-pressed", String(item.savedAt !== null));
+          saveBtn.innerHTML = item.savedAt ? ICONS.bookmarkFilled : ICONS.bookmark;
+          saveBtn.addEventListener("click", async () => {
+            await toggleItemSaved(db, item.id);
+            await render();
+          });
 
-        const readBtn = el("button", "icon-btn");
-        readBtn.type = "button";
-        readBtn.title = item.readAt ? "Mark unread" : "Mark read";
-        readBtn.setAttribute("aria-label", readBtn.title);
-        readBtn.setAttribute("aria-pressed", String(item.readAt !== null));
-        readBtn.innerHTML = item.readAt ? ICONS.checkCircle : ICONS.circle;
-        readBtn.addEventListener("click", async () => {
-          await markItemRead(db, item.id, item.readAt === null);
-          await render();
-        });
+          const readBtn = el("button", "icon-btn");
+          readBtn.type = "button";
+          readBtn.title = item.readAt ? "Mark unread" : "Mark read";
+          readBtn.setAttribute("aria-label", readBtn.title);
+          readBtn.setAttribute("aria-pressed", String(item.readAt !== null));
+          readBtn.innerHTML = item.readAt ? ICONS.checkCircle : ICONS.circle;
+          readBtn.addEventListener("click", async () => {
+            await markItemRead(db, item.id, item.readAt === null);
+            await render();
+          });
 
-        actions.append(saveBtn, readBtn);
+          actions.append(saveBtn, readBtn);
+        }
         li.append(glyphWrap, main, actions);
         list.append(li);
       }
@@ -588,7 +605,179 @@ async function boot() {
     }
   }
 
+  function renderStationBanner() {
+    if (!previewStation) {
+      stationBanner.hidden = true;
+      stationBanner.replaceChildren();
+      return;
+    }
+    stationBanner.hidden = false;
+    const info = el("div", "station-banner-info");
+    info.append(
+      el("div", "station-banner-title", previewStation.pack.title),
+      el(
+        "div",
+        "station-banner-sub",
+        previewStation.loading
+          ? `Loading ${previewStation.pack.feeds.length} shared feeds without changing your local library…`
+          : `Previewing ${previewStation.pack.feeds.length} shared feeds. Your IndexedDB subscriptions are untouched.`,
+      ),
+    );
+
+    const actions = el("div", "station-banner-actions");
+    const importBtn = el("button", "btn btn-primary", "Import new feeds");
+    importBtn.type = "button";
+    importBtn.addEventListener("click", async () => {
+      if (!previewStation) return;
+      importBtn.disabled = true;
+      importBtn.textContent = "Importing…";
+      const existingIds = new Set((await listFeeds(db)).map((f) => f.id));
+      const toAdd = previewStation.pack.feeds.filter((url) => !existingIds.has(url));
+      let added = 0;
+      for (const url of toAdd) {
+        try {
+          await subscribeToUrl(db, url);
+          added++;
+        } catch {
+          // Continue importing remaining feeds.
+        }
+      }
+      previewStation = null;
+      activeFeedId = undefined;
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+      showToast(
+        toAdd.length === 0
+          ? "All feeds in this station are already in your folio."
+          : `Imported ${added} new ${added === 1 ? "feed" : "feeds"}.`,
+      );
+      await render();
+    });
+
+    const exitBtn = el("button", "btn btn-quiet", "Exit preview");
+    exitBtn.type = "button";
+    exitBtn.addEventListener("click", () => {
+      previewStation = null;
+      activeFeedId = undefined;
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+      void render();
+    });
+
+    actions.append(importBtn, exitBtn);
+    stationBanner.replaceChildren(info, actions);
+  }
+
+  async function updateShareUrlPreview() {
+    const feeds = previewStation ? previewStation.pack.feeds : (await listFeeds(db)).map((f) => f.feedUrl);
+    if (feeds.length === 0) {
+      shareUrlOutput.value = "";
+      shareMeta.textContent = "Subscribe to at least one feed first.";
+      shareMeta.className = "share-meta";
+      shareCopyBtn.disabled = true;
+      return;
+    }
+    const share = await buildStationShareUrl(window.location.origin, window.location.pathname, {
+      title: shareTitleInput.value || "Shared station",
+      feeds,
+    });
+    shareUrlOutput.value = share.url;
+    shareCopyBtn.disabled = false;
+    shareMeta.textContent = share.overSafeLength
+      ? `${share.feedCount} feeds · ${share.length} chars (over 2,000 — some chat apps may truncate)`
+      : `${share.feedCount} feeds · ${share.length} chars · ready to share`;
+    shareMeta.className = share.overSafeLength ? "share-meta is-long" : "share-meta";
+  }
+
+  async function openShareDialog() {
+    if (!shareTitleInput.value) {
+      shareTitleInput.value = previewStation?.pack.title || "Morning Dial";
+    }
+    await updateShareUrlPreview();
+    shareDialog.showModal();
+    shareTitleInput.select();
+  }
+
+  async function loadStationFromHash(hash: string) {
+    if (!hash.startsWith("#v1.")) return false;
+    const pack = await decodeStation(hash);
+    if (!pack) {
+      showToast("That station share link could not be decoded or contains no valid public feeds.");
+      return false;
+    }
+
+    previewStation = { pack, feeds: [], items: [], loading: true };
+    activeFeedId = undefined;
+    viewMode = "all";
+    updateViewTabs();
+    await render();
+
+    const loaded = await fetchTransientStation(db, pack.feeds);
+    const nowMs = Date.now();
+    const feeds: FeedRecord[] = [];
+    const items: ItemRecord[] = [];
+
+    for (const entry of loaded) {
+      if (entry.ok) {
+        feeds.push({
+          id: entry.feedUrl,
+          feedUrl: entry.feedUrl,
+          title: entry.feed.title || entry.feedUrl,
+          siteUrl: entry.feed.siteUrl,
+          format: entry.feed.format,
+          etag: null,
+          lastModified: null,
+          lastFetchedAt: nowMs,
+          lastSuccessAt: nowMs,
+          lastCacheStatus: null,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          consecutiveErrors: 0,
+          nextAllowedAt: 0,
+          createdAt: nowMs,
+        });
+        for (const item of entry.feed.items) {
+          items.push({
+            ...item,
+            id: `${entry.feedUrl}::${item.externalId}`,
+            feedId: entry.feedUrl,
+            firstSeenAt: nowMs,
+            readAt: null,
+            savedAt: null,
+          });
+        }
+      } else {
+        feeds.push({
+          id: entry.feedUrl,
+          feedUrl: entry.feedUrl,
+          title: entry.feedUrl,
+          siteUrl: "",
+          format: "xml",
+          etag: null,
+          lastModified: null,
+          lastFetchedAt: nowMs,
+          lastSuccessAt: null,
+          lastCacheStatus: null,
+          lastErrorCode: entry.errorCode as FeedRecord["lastErrorCode"],
+          lastErrorMessage: entry.errorMessage,
+          consecutiveErrors: 1,
+          nextAllowedAt: 0,
+          createdAt: nowMs,
+        });
+      }
+    }
+
+    items.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+    // Guard against exiting preview while fetches were in flight.
+    if (previewStation && previewStation.pack === pack) {
+      previewStation = { pack, feeds, items, loading: false };
+      await render();
+    }
+    return true;
+  }
+
   function updateSheetControls(item: ItemRecord) {
+    const isPreview = previewStation !== null;
+    sheetSaveBtn.hidden = isPreview;
+    sheetReadBtn.hidden = isPreview;
     sheetSaveBtn.innerHTML = item.savedAt ? ICONS.bookmarkFilled : ICONS.bookmark;
     sheetSaveBtn.setAttribute("aria-pressed", String(item.savedAt !== null));
     sheetSaveBtn.title = item.savedAt ? "Remove bookmark (s)" : "Save dispatch (s)";
@@ -617,8 +806,8 @@ async function boot() {
     closeManageSheet(false);
     activeItemId = item.id;
 
-    // Auto-mark read when opening.
-    if (item.readAt === null) {
+    // Auto-mark read when opening (skip persisting in shared-station preview mode).
+    if (!previewStation && item.readAt === null) {
       item.readAt = Date.now();
       await markItemRead(db, item.id, true, item.readAt);
     }
@@ -728,7 +917,30 @@ async function boot() {
 
   async function render(updateScroll = true) {
     const prevScroll = window.scrollY;
+    renderStationBanner();
+
+    if (previewStation) {
+      currentFeeds = previewStation.feeds;
+      shareBtn.hidden = previewStation.pack.feeds.length === 0;
+      renderSourceRail(currentFeeds);
+      renderSyncBanner(currentFeeds);
+      const filtered = previewStation.items.filter((item) =>
+        activeFeedId ? item.feedId === activeFeedId : true
+      );
+      visibleItems = filtered.slice(0, 250);
+      if (previewStation.loading && visibleItems.length === 0) {
+        emptyState.hidden = true;
+        ledger.replaceChildren(el("p", "empty-hint", "Tuning shared station feeds…"));
+        folioFooter.hidden = true;
+      } else {
+        renderLedger(visibleItems);
+      }
+      if (updateScroll) window.scrollTo({ top: prevScroll });
+      return;
+    }
+
     currentFeeds = await listFeeds(db);
+    shareBtn.hidden = currentFeeds.length === 0;
     renderSourceRail(currentFeeds);
     renderSyncBanner(currentFeeds);
 
@@ -814,7 +1026,31 @@ async function boot() {
     });
   });
 
-  refreshBtn.addEventListener("click", () => void runRefresh(true));
+  shareBtn.addEventListener("click", () => void openShareDialog());
+  document.getElementById("manage-share")?.addEventListener("click", () => {
+    closeManageSheet();
+    void openShareDialog();
+  });
+  shareCloseBtn.addEventListener("click", () => shareDialog.close());
+  shareTitleInput.addEventListener("input", () => void updateShareUrlPreview());
+  shareCopyBtn.addEventListener("click", async () => {
+    if (!shareUrlOutput.value) return;
+    try {
+      await navigator.clipboard.writeText(shareUrlOutput.value);
+      showToast("Station share link copied.");
+    } catch {
+      shareUrlOutput.select();
+      showToast("Select and copy the URL above.");
+    }
+  });
+
+  refreshBtn.addEventListener("click", () => {
+    if (previewStation) {
+      void loadStationFromHash(window.location.hash);
+    } else {
+      void runRefresh(true);
+    }
+  });
   document.getElementById("btn-manage")?.addEventListener("click", () => openManageSheet());
   document.getElementById("btn-add")?.addEventListener("click", () => openAddDialog());
 
@@ -933,7 +1169,7 @@ async function boot() {
       else if (!manageSheet.hidden) closeManageSheet();
       return;
     }
-    if (addDialog.open) return;
+    if (addDialog.open || shareDialog.open) return;
 
     if (event.key === "a") {
       event.preventDefault();
@@ -958,9 +1194,11 @@ async function boot() {
 
     if (!activeItemId) return;
     if (event.key === "m") {
+      if (previewStation) return;
       event.preventDefault();
       sheetReadBtn.click();
     } else if (event.key === "s") {
+      if (previewStation) return;
       event.preventDefault();
       sheetSaveBtn.click();
     } else if (event.key === "o") {
@@ -969,10 +1207,27 @@ async function boot() {
     }
   });
 
-  // Instant cache-first render, then quiet stale-while-revalidate refresh.
-  await render();
-  if (currentFeeds.length > 0) {
-    void runRefresh(false);
+  window.addEventListener("hashchange", () => {
+    if (window.location.hash.startsWith("#v1.")) {
+      void loadStationFromHash(window.location.hash);
+    } else if (previewStation) {
+      previewStation = null;
+      activeFeedId = undefined;
+      void render();
+    }
+  });
+
+  // Boot into shared station preview if #v1. fragment is present; otherwise instant cache-first render.
+  if (window.location.hash.startsWith("#v1.")) {
+    const loaded = await loadStationFromHash(window.location.hash);
+    if (!loaded) {
+      await render();
+    }
+  } else {
+    await render();
+    if (currentFeeds.length > 0) {
+      void runRefresh(false);
+    }
   }
 }
 

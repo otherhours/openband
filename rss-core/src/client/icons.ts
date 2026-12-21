@@ -33,6 +33,14 @@ export const ICONS = {
   ),
   upload: svg('<path d="M10 13V4M6.5 7.5L10 4l3.5 3.5M4 15.5h12"/>', 15),
   download: svg('<path d="M10 4v9M6.5 9.5L10 13l3.5-3.5M4 15.5h12"/>', 15),
+  share: svg(
+    '<circle cx="14.5" cy="5.2" r="2.1"/><circle cx="5.5" cy="10" r="2.1"/><circle cx="14.5" cy="14.8" r="2.1"/><path d="M7.4 9l5.2-2.8M7.4 11l5.2 2.8"/>',
+    16,
+  ),
+  copy: svg(
+    '<rect x="7" y="7" width="9" height="9" rx="1.5"/><path d="M13 7V5.5A1.5 1.5 0 0 0 11.5 4h-6A1.5 1.5 0 0 0 4 5.5v6A1.5 1.5 0 0 0 5.5 13H7"/>',
+    15,
+  ),
 };
 
 export type RowGlyphState = "unread" | "saved" | "read" | "truncated";

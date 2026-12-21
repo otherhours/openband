@@ -1,6 +1,12 @@
 /** Browser sync engine: autodiscovery, cache: "no-store" conditional GET, backoff, and Web Worker parse. */
 import { parseFeedDocument } from "../feeds/parse.ts";
-import type { ApiErrorBody, DiscoveredFeed, FeedErrorCode, NormalizedFeed } from "../feeds/types.ts";
+import type {
+  ApiErrorBody,
+  DiscoveredFeed,
+  FeedErrorCode,
+  NormalizedFeed,
+} from "../feeds/types.ts";
+import type { TransientFeedLoad } from "../feeds/station.ts";
 import { coerceInputUrl } from "../feeds/url.ts";
 import {
   type FeedRecord,
@@ -350,6 +356,67 @@ export async function refreshAllFeeds(
 
   await Promise.all(
     Array.from({ length: Math.min(concurrency, feeds.length) }, () => worker()),
+  );
+  return results;
+}
+
+/** Fetch and parse a feed purely in memory for non-destructive shared station previews. */
+export async function fetchTransientFeed(
+  db: IDBDatabase,
+  feedUrl: string,
+  deps: SyncDeps = {},
+): Promise<TransientFeedLoad> {
+  const fetchFn = deps.fetchImpl ?? fetch;
+  const parseFn = deps.parseFeed ?? parseInWorker;
+  const { proxyBaseUrl } = await getSettings(db);
+
+  try {
+    const response = await fetchFn(buildApiUrl(proxyBaseUrl, "/api/feed", feedUrl), {
+      method: "GET",
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      const err = await readErrorBody(response);
+      return {
+        feedUrl,
+        ok: false,
+        errorCode: err.code,
+        errorMessage: err.message,
+      };
+    }
+    const finalUrl = response.headers.get("x-feed-final-url") || feedUrl;
+    const rawText = await response.text();
+    const feed = await parseFn(rawText, finalUrl);
+    return { feedUrl, ok: true, feed };
+  } catch (err) {
+    return {
+      feedUrl,
+      ok: false,
+      errorCode: err instanceof SyncError ? err.code : "upstream_network_error",
+      errorMessage: err instanceof Error ? err.message : "Failed to load shared feed.",
+    };
+  }
+}
+
+export async function fetchTransientStation(
+  db: IDBDatabase,
+  feedUrls: readonly string[],
+  options: { concurrency?: number } = {},
+  deps: SyncDeps = {},
+): Promise<TransientFeedLoad[]> {
+  const concurrency = Math.max(1, options.concurrency ?? REFRESH_CONCURRENCY);
+  const results: TransientFeedLoad[] = [];
+  let index = 0;
+
+  async function worker() {
+    while (index < feedUrls.length) {
+      const current = feedUrls[index++];
+      results.push(await fetchTransientFeed(db, current, deps));
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, feedUrls.length) }, () => worker()),
   );
   return results;
 }
