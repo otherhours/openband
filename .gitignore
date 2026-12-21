@@ -1,16 +1,9 @@
-.env
-.env.*
-!.env.example
-.dev.vars
-.dev.vars.*
-.wrangler/
-node_modules/
-supabase/.temp/
-.DS_Store
-dist/
-.astro/
-/*-upload.zip
-.ci/
-.release-tools/
+# Local feed cache and generated editions
+rss-core/data/
 
-reading-checks/
+# Python artifacts
+__pycache__/
+*.py[cod]
+
+# OS files
+.DS_Store

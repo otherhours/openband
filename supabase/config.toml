@@ -1,6 +1,0 @@
-project_id = "daymark"
-
-[functions.daymark]
-# Daymark verifies the app's Supabase user session itself. Proxy and cron
-# callers also have separate server-side credentials.
-verify_jwt = false
