@@ -1,8 +1,8 @@
 /** Minimal standalone Node HTTP adapter wrapping dist/ and src/worker/index.ts with zero runtime npm deps. */
 import { lookup } from "node:dns/promises";
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, resolve, sep } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type EdgeCache,
@@ -123,7 +123,46 @@ function setStaticSecurityHeaders(res: ServerResponse): void {
   );
 }
 
-async function serveStatic(pathname: string, res: ServerResponse): Promise<void> {
+interface StaticAsset {
+  bytes: Uint8Array;
+  contentType: string;
+  cacheControl: string;
+}
+
+async function loadStaticAssets(rootDir: string): Promise<ReadonlyMap<string, StaticAsset>> {
+  const assets = new Map<string, StaticAsset>();
+
+  async function walk(dir: string, urlPrefix: string): Promise<void> {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = join(dir, entry.name);
+      const urlPath = `${urlPrefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        await walk(fullPath, urlPath);
+      } else if (entry.isFile()) {
+        const bytes = await readFile(fullPath);
+        const ext = extname(entry.name).toLowerCase();
+        const isImmutable = urlPath.startsWith("/assets/") || urlPath.startsWith("/fonts/");
+        assets.set(urlPath, {
+          bytes,
+          contentType: MIME_TYPES[ext] ?? "application/octet-stream",
+          cacheControl: isImmutable
+            ? "public, max-age=31536000, immutable"
+            : "public, max-age=0, must-revalidate",
+        });
+      }
+    }
+  }
+
+  await walk(rootDir, "");
+  return assets;
+}
+
+function serveStatic(
+  pathname: string,
+  assets: ReadonlyMap<string, StaticAsset>,
+  res: ServerResponse,
+): void {
   let decoded = "/";
   try {
     decoded = decodeURIComponent(pathname);
@@ -133,52 +172,36 @@ async function serveStatic(pathname: string, res: ServerResponse): Promise<void>
     return;
   }
 
-  const rawSegments = pathname.split("/");
-  const decodedSegments = decoded.split("/");
-  if (rawSegments.includes("..") || decodedSegments.includes("..") || decoded.includes("\0")) {
+  if (
+    pathname.split("/").includes("..") ||
+    decoded.split("/").includes("..") ||
+    decoded.includes("\0")
+  ) {
     res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Forbidden");
     return;
   }
 
-  const relative = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
-  let targetPath = resolve(DIST_DIR, relative);
-  if (targetPath !== DIST_DIR && !targetPath.startsWith(DIST_DIR + sep)) {
-    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
-    res.end("Forbidden");
-    return;
+  const normalized = decoded === "/" ? "/index.html" : decoded.replace(/\/+$/, "");
+  let asset = assets.get(normalized);
+  if (!asset) {
+    asset = assets.get(`${normalized}/index.html`);
   }
-
-  try {
-    const info = await stat(targetPath);
-    if (info.isDirectory()) {
-      targetPath = resolve(targetPath, "index.html");
-    }
-  } catch {
-    // SPA fallback for extensionless routes.
-    if (!extname(relative)) {
-      targetPath = resolve(DIST_DIR, "index.html");
-    } else {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("Not Found");
-      return;
-    }
+  if (!asset && !extname(normalized)) {
+    asset = assets.get("/index.html");
   }
-
-  try {
-    const bytes = await readFile(targetPath);
-    const ext = extname(targetPath).toLowerCase();
-    const isImmutable = targetPath.includes(`${sep}assets${sep}`) || targetPath.includes(`${sep}fonts${sep}`);
-    setStaticSecurityHeaders(res);
-    res.writeHead(200, {
-      "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
-      "Cache-Control": isImmutable ? "public, max-age=31536000, immutable" : "public, max-age=0, must-revalidate",
-    });
-    res.end(bytes);
-  } catch {
+  if (!asset) {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Not Found");
+    return;
   }
+
+  setStaticSecurityHeaders(res);
+  res.writeHead(200, {
+    "Content-Type": asset.contentType,
+    "Cache-Control": asset.cacheControl,
+  });
+  res.end(asset.bytes);
 }
 
 function toWebRequest(req: IncomingMessage): Request {
@@ -195,6 +218,8 @@ function toWebRequest(req: IncomingMessage): Request {
   }
   return new Request(url, { method: req.method || "GET", headers });
 }
+
+const staticAssets = await loadStaticAssets(DIST_DIR);
 
 const server = createServer(async (req, res) => {
   const reqUrl = new URL(req.url || "/", `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
@@ -227,7 +252,7 @@ const server = createServer(async (req, res) => {
   }
 
   const rawPath = (req.url || "/").split("?")[0];
-  await serveStatic(rawPath, res);
+  serveStatic(rawPath, staticAssets, res);
 });
 
 server.listen(PORT, HOST, () => {
