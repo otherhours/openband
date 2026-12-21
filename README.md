@@ -6,8 +6,9 @@ Openband is a daily news and video reader by Otherhours. [Read & Watch](https://
 
 - **Lineup** starts with the same six stories for everyone. Progress, searches and filters apply only to the current browser. Blindspots compares coverage across responding outlets.
 - **For you** offers up to six stories. Choose topics or skip setup. Follows, saves, likes, comparisons and opens help rank whole stories. The selection explains each pick and makes room for unfamiliar topics and publishers. Publisher political ratings are excluded from preference signals. Short coverage notes count distinct headlines, countries or shared owners without quoting article bodies.
-- **Menu → Saved articles** opens the headlines as you saved them. If a later edition contains at least two matching publisher links, expand the changes below the title to compare revised wording and additional outlets. Feed coverage varies, so this is a comparison of two snapshots. Removing the save also removes its comparison.
-- **Menu → Sources** lets you search by outlet, owner or country. Use **Feed gaps** to check missing sections and **Shared owners** to see outlets grouped by listed owner. The story comparison also shows publication times and owner records.
+- **Following** shows a chronological, unfiltered stream of recent headlines from outlets you follow (up to 20 per outlet per edition, deduplicated by title within each outlet). Pick outlets inline or in **Menu → Personalization**, filter by a single outlet, save headlines, or jump to **Compare N outlets** when a headline belongs to a multi-outlet story.
+- **Menu → Saved articles** opens the headlines as you saved them, with a search box for saved headlines and outlets. If a later edition contains at least two matching publisher links, expand the changes below the title to compare revised wording and additional outlets. Feed coverage varies, so this is a comparison of two snapshots. Removing the save also removes its comparison.
+- **Menu → Sources** lets you search by outlet, owner or country. Use **Feed gaps** to check missing sections and **Shared owners** to see outlets grouped by listed owner. The story comparison also shows publication times, owner records and an **Open in Google News ↗** link to check wider coverage for the headline.
 - **Deep reads** and **Newsletter** link to individual articles and issues. **Watch** filters a shared list of creators on the device.
 
 Open **Menu → Personalization** to manage followed or muted topics, follow publishers, review activity, disable learning, reset recommendations or clear the public reader. A reset keeps saves and creator choices. Export and import move data between browsers using an unencrypted JSON file. Import replaces the current public reader data after confirmation.
@@ -18,9 +19,17 @@ The public app keeps bookmarks, choices, progress and recommendation history in 
 
 ### Public content boundary
 
-[Public edition generation](reader/public_edition.py) uses feed descriptions for clustering. Only headlines, publisher links, dates, coverage statistics and selected metadata are shared. It skips the private article cache, archive lookups, copied excerpts, newsletter bodies and extractive summaries. The [closed schema](supabase/functions/daymark/public-edition.js) is checked before publishing, again at delivery and in the public browser. A failed refresh leaves the prior public edition in place.
+[Public edition generation](reader/public_edition.py) uses feed descriptions for clustering. Only headlines, publisher links, dates, coverage statistics and selected metadata are shared. The same gather step builds the chronological **Following** stream (`openband-following-v1`), keeping up to 20 link-only headlines per outlet. It skips the private article cache, archive lookups, copied excerpts, newsletter bodies and extractive summaries. The [closed schema](supabase/functions/daymark/public-edition.js) is checked before publishing, again at delivery and in the public browser. A failed refresh leaves the prior public edition in place.
 
-The only public edition routes are exact, query-free `GET /api/public/edition` and `GET /api/public/watch`. Sources travel with the news edition. The proxy drops session cookies on both routes. Owner data, writes and the classic article reader still require authentication. Use `/app?owner=1` for the signed-in illustrated library. Owner bookmarks and settings remain separate.
+The only public edition routes are exact, query-free `GET /api/public/edition`, `GET /api/public/watch` and `GET /api/public/following`. Sources travel with the news edition. The proxy drops session cookies on all three routes. Owner data, writes and the classic article reader still require authentication. Use `/app?owner=1` for the signed-in illustrated library. Owner bookmarks and settings remain separate.
+
+### Standalone RSS reader (`rss-core/`)
+
+Openband also includes a standalone, local-first RSS reader under [`rss-core/`](rss-core/PRODUCT.md) with no accounts, server database or cross-device sync:
+
+- **Local-first client:** A static Vite + TypeScript UI (Dispatch Folio) parses RSS, Atom and JSON feeds in a Web Worker, sanitizes article HTML with `htmlparser2`, and stores subscriptions, read state, saves and cached items in browser `IndexedDB`. Supports OPML/JSON export and import, client-side dynamic topic chips and keyword filtering, and stateless `#v1.` URL-fragment station sharing with non-destructive preview mode.
+- **Stateless edge proxy:** Serves static assets alongside SSRF-hardened `GET /api/feed` and `GET /api/discover` endpoints with conditional `ETag`/`If-None-Match` caching.
+- **Deployment options ([rss-core/DEPLOY.md](rss-core/DEPLOY.md)):** Run locally in a hardened, read-only Podman container bound to `127.0.0.1:8788` (`rss-core/run-container.sh`), or deploy as a Cloudflare Worker behind Cloudflare Access.
 
 ### Try the sample paper
 
@@ -42,7 +51,7 @@ Existing installations use the original `daymark` service names and `DAYMARK_*` 
    the initial list of feeds, interests, and archive publishers. Then apply
    `supabase/migrations/20261129145306_expand_daymark_feed_defaults.sql` to add
    the expanded feed list. Apply `supabase/migrations/20261130094436_reader_preference.sql`
-   to enable the shopping-deal preference. The GitLab release job takes over from this baseline. For a standalone installation without that job, apply
+   to enable the shopping-deal preference. The GitHub Actions release job takes over from this baseline. For a standalone installation without that job, apply
    the remaining SQL files in `supabase/migrations/` in timestamp order, then deploy the Edge Function and the Pages build in that order.
    Earlier editions keep their original stories and links. The next newly published edition uses the new selection rules.
 2. Enable login and set a generated password for the dedicated `daymark_app`
@@ -69,14 +78,14 @@ Existing installations use the original `daymark` service names and `DAYMARK_*` 
 
 ## 2. Deploy Cloudflare Pages
 
-The Otherhours site uses GitLab CI to deploy to [openband.pages.dev](https://openband.pages.dev/). The production branch of the Cloudflare Pages project `openband` is `main`. Use Direct Upload for this release path so that GitLab controls when production changes.
+The Otherhours site uses GitHub Actions to deploy to [openband.pages.dev](https://openband.pages.dev/). The production branch of the Cloudflare Pages project `openband` is `main`. Use Direct Upload for this release path so that GitHub Actions controls when production changes.
 
 ### Configure production
 
 1. In the Pages project's production settings, set `SUPABASE_URL` to the project HTTPS URL and `DAYMARK_PROXY_SECRET` to the same secret used by the Edge Function. The preview smoke test works without production secrets in the preview environment.
-2. Protect `main` in GitLab. Add these CI/CD variables with **Protect variable** enabled and the environment scope set to **production**. Mask and hide the tokens and database URL. Turn off variable expansion for secrets.
+2. Configure branch protection on `main` in GitHub. Add these secrets to the GitHub Actions **production** environment (if any are unset, the deploy step skips with a notice instead of failing):
 
-   | GitLab variable | Value |
+   | GitHub secret | Value |
    | --- | --- |
    | `CLOUDFLARE_ACCOUNT_ID` | Account that owns the `openband` Pages project |
    | `CLOUDFLARE_API_TOKEN` | Cloudflare API token with Account → Cloudflare Pages → Edit for that account |
@@ -84,27 +93,20 @@ The Otherhours site uses GitLab CI to deploy to [openband.pages.dev](https://ope
    | `SUPABASE_ACCESS_TOKEN` | Token with permission to read and deploy the project's `daymark` Edge Function |
    | `OPENBAND_MIGRATION_DATABASE_URL` | TLS connection to the project's `postgres` database using a role that owns or can alter the Openband schema and its tables. Use the Supabase direct or pooler URL, percent-encode the password, and include `?sslmode=require` or your supported verification mode. Keep the reader's restricted runtime login in `DAYMARK_DATABASE_URL`. |
 
-### Security findings in merge requests
+### Automated checks and security scanning
 
-The required `verify-security-findings` job compares the MR’s GitLab SAST, secret detection and dependency reports with the target branch’s latest successful reports. A new finding at any severity blocks the merge. A failed scan or unreadable report also blocks the check. The project must have **Pipelines must succeed** enabled and **Skipped pipelines are considered successful** disabled.
+CI runs on GitHub Actions:
 
-Fix the finding and push the change to rerun the check. To accept a specific finding for this MR, commit `.gitlab/security-exceptions/<MR-number>.json` with an entry like the one below. Copy the finding ID from the job log and describe the actual risk and mitigation. The exception appears in the MR diff and applies only to that MR. Keep credentials and matched secret values out of the file.
-
-```json
-[
-  {
-    "id": "<exact finding ID>",
-    "reason": "<why accepting this risk is justified>",
-    "mitigation": "<how exposure is limited and what follow-up is planned>"
-  }
-]
-```
+- **[CI](.github/workflows/ci.yml):** Runs on pull requests, pushes to `main`, and manual dispatch. Covers Deno edge checks/tests/audits and PostgreSQL 17 migration tests (`verify-edge`), Python 3.12 reader tests (`verify-reader`), Pages build/bundle/audit checks (`build-pages`), Playwright reading checks (`verify-reading`), and release script/tooling validation (`verify-release`).
+- **[CodeQL](.github/workflows/codeql.yml):** Analyzes JavaScript/TypeScript and GitHub Actions workflows on pull requests, pushes to `main`, and weekly schedules.
+- **[Dependency Review](.github/workflows/dependency-review.yml):** Runs on pull requests and fails on `high` severity or above.
+- **[OpenSSF Scorecard](.github/workflows/scorecard.yml):** Evaluates repository security posture on branch protection changes, pushes to `main`, weekly schedules, and manual dispatch.
 
 ### What a release does
 
-Branch and merge request pipelines scan the code, secrets and dependencies, build the Pages worker and offline sample once, and test the resulting bundle in desktop and mobile Chromium. The browser job records the tested bundle's digest, commit and pipeline. The PostgreSQL jobs exercise the real migration SQL and verify safe retries. These checks run on GitLab-hosted Linux runners.
+Pull requests and pushes to `main` build the Pages worker and offline sample once, test the resulting bundle in desktop and mobile Chromium, and record the tested bundle's digest, commit and run ID. The PostgreSQL job exercises the real migration SQL and verifies safe retries. These checks run on GitHub-hosted Ubuntu runners.
 
-A push to protected `main` in `otherhours/openband` runs one serialized production job after the checks pass.
+A push to `main` in `otherhours/openband` runs one serialized `deploy-production` job after the checks pass (when the production secrets above are configured).
 
 1. Verify the accepted artifact, current Git head and provider targets.
 2. Upload the bundle to a Cloudflare preview and verify the served files against the build.
@@ -113,11 +115,11 @@ A push to protected `main` in `otherhours/openband` runs one serialized producti
 
 The first release checks the existing private schema before recording new migrations in `daymark.release_migration`. Each migration and its checksum commit together. Later releases skip previously applied files and stop if history differs. Other applications in the shared Supabase project keep their own migration history. If a step fails, inspect the failed job and retry it while its commit is still the head of `main`. An already committed database migration stays applied if a later provider step fails.
 
-The production gate is specific to the Otherhours repository and Pages project. For a separate installation, build with `npm ci` and `npm run build`, apply the migrations, deploy the Edge Function, and configure the Pages bindings above. Generate the first edition with `python3 reader/build_static.py --edition-data .ci/reader` and run `deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json` with the database URL and project reference configured. Upload the contents of `dist/` to Pages and visit `/` without a session.
+The production gate is specific to the Otherhours repository and Pages project. For a separate installation, build with `npm ci` and `npm run build`, apply the migrations, deploy the Edge Function, and configure the Pages bindings above. Generate the first edition with `python3 reader/build_static.py --edition-data .ci/reader` (which writes `edition.json`, `watch.json` and `following.json`) and run `deno run --frozen --allow-env --allow-net --allow-read=.ci/reader scripts/release/publish-reader.ts .ci/reader/edition.json .ci/reader/watch.json .ci/reader/following.json` with the database URL and project reference configured. The third argument is optional; omitting it preserves any existing `following` payload. Upload the contents of `dist/` to Pages and visit `/` without a session.
 
 ## 3. Schedule the morning edition
 
-The GitLab schedule **Publish Read & Watch** runs against the protected `main` branch at `0 6 * * *` in `America/New_York`. It gathers publisher feeds and YouTube uploads and publishes them together in `daymark.public_edition`. The same validated edition updates the owner reader. The public table starts empty and never imports a legacy edition. The application reads the last successful edition if a refresh fails. Production releases also gather and publish an edition before promoting the new Pages build.
+Production releases gather publisher feeds, the **Following** stream and YouTube uploads and publish them together in `daymark.public_edition`. The same validated edition updates the owner reader. The public table starts empty and never imports a legacy edition. The application reads the last successful edition if a refresh fails. A scheduled morning publish workflow has not yet been moved to GitHub Actions after the removal of `.gitlab-ci.yml`; run the `build_static.py` and `publish-reader.ts` commands above to publish on demand.
 
 The original paper and its edition history use a separate Supabase morning job.
 
@@ -134,12 +136,14 @@ For owner corrections to a thread or a future feature selection, see the [editor
 
 ## Before opening anonymous access
 
-Keep external access controls in place until the first validated publication. Check any previous preview deployments and retained GitLab downloads independently. The new developer-only preview artifact uses a link-only edition, but earlier artifacts retain their original access settings. Verify in a signed-out browser that the shared edition loads without owner cookies and `/api/reader/saved` returns 401. If a rollback is needed, restore external access controls first. Never point public reads to an old illustrated snapshot.
+Keep external access controls in place until the first validated publication. Check any previous preview deployments and retained CI artifacts independently. The new developer-only preview artifact uses a link-only edition, but earlier artifacts retain their original access settings. Verify in a signed-out browser that the shared edition loads without owner cookies and `/api/reader/saved` returns 401. If a rollback is needed, restore external access controls first. Never point public reads to an old illustrated snapshot.
 
 ## Verification
 
 Run `python3 -m unittest discover -s reader`, `deno test --frozen --allow-env`, `deno check --frozen supabase/functions/daymark/index.ts` and `node --test tests/release/*.mjs`. After `npm run build`, run `node scripts/ci/check-bundle.mjs` and `node scripts/ci/check-reading.mjs` with `OPENBAND_BROWSER_TOOLS` set to the directory containing a Playwright installation. The browser suite covers public personalization, owner login and the sample edition at desktop and phone widths.
 
+For the standalone RSS reader, run `npm run typecheck`, `npm test` and `npm run build` (or `npm run build:all` to also bundle the Node server) inside `rss-core/`.
+
 ## License
 
-Openband’s original code is available under the [MIT License](LICENSE). The bundled Geist font carries its [SIL Open Font License](web/fonts/GEIST-LICENSE.txt). The Semgrep rules are fetched by CI and remain subject to the [Semgrep Rules License](https://semgrep.dev/legal/rules-license/).
+Openband’s original code is available under the [MIT License](LICENSE). The bundled Geist font carries its [SIL Open Font License](web/fonts/GEIST-LICENSE.txt).
