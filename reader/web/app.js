@@ -776,13 +776,19 @@ function readerLink(label, href) {
   return link;
 }
 
-function sourceLink(address, label) {
-  if (!address) return null;
+function safeHttpUrl(address) {
+  if (typeof address !== "string" || !address) return null;
   let url;
   try { url = new URL(address); } catch { return null; }
   if (!["http:", "https:"].includes(url.protocol)) return null;
+  return url.href;
+}
+
+function sourceLink(address, label) {
+  const href = safeHttpUrl(address);
+  if (!href) return null;
   const link = el("a", "reader-source-link", label + " ↗");
-  link.href = url.href;
+  link.href = href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   return link;
@@ -1009,9 +1015,12 @@ function appendCoverage(body, story, selected, heading, sources) {
     if (article.id && article.paragraphs?.length) {
       link.href = "#story/" + encodeURIComponent(story.id) + "/" + encodeURIComponent(article.id);
     } else {
-      link.href = article.url || "#";
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
+      const href = safeHttpUrl(article.url);
+      link.href = href || "#";
+      if (href) {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
     }
     link.addEventListener("click", () => recordRead(article));
     row.appendChild(link);

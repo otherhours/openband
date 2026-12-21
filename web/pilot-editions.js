@@ -36,13 +36,24 @@ const link = (key, label) => `<a href="${sources[key][1]}" target="_blank" rel="
 const guideURL = (globalThis.OpenbandOffline?.guide || '/pilot-dart-field-guide.pdf') + '#page=1';
 const guide = `<a href="${guideURL}">Open the illustrated field guide (one page)</a>`;
 
+function plainText(text) {
+  let result = '';
+  let depth = 0;
+  for (const ch of text) {
+    if (ch === '<') depth += 1;
+    else if (ch === '>') depth = Math.max(0, depth - 1);
+    else if (depth === 0) result += ch;
+  }
+  return result;
+}
+
 const articles = new Map();
 function article(id, day, key, title, excerpt, sections, options = {}) {
   const [publisher, url] = sources[key];
   const body =
     sections.map(line => line.startsWith('## ') ? '<h2>' + line.slice(3) + '</h2>' : '<p>' + line + '</p>').join('') +
     '<p><small>Source · ' + link(key, publisher) + '</small></p>';
-  const words = sections.join(' ').replace(/<[^>]*>/g, '').trim().split(/\s+/).length;
+  const words = plainText(sections.join(' ')).trim().split(/\s+/).length;
   articles.set(id, {
     id, title, excerpt, day, published: day, publisher, url, domain: new URL(url).hostname,
     byline: 'Openband ' + (options.topic || 'Science').toLowerCase() + ' desk', reader_label: 'Openband source note · Based on ' + publisher,

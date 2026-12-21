@@ -41,7 +41,7 @@ async function verifyAsset(origin, { path, sha256 }, signal, servedPath = assetP
     const policies = (response.headers.get('content-security-policy') || '').split(',');
     for (const policy of policies) {
       const frames = policy.split(';').map(rule => rule.trim().split(/\s+/)).find(rule => rule[0] === 'frame-src');
-      if (!frames?.includes('https://www.youtube-nocookie.com')) throw new Error('The live reader policy blocks video playback');
+      if (!frames?.slice(1).some(source => source === 'https://www.youtube-nocookie.com')) throw new Error('The live reader policy blocks video playback');
     }
   }
   const digest = createHash('sha256').update(new Uint8Array(await response.arrayBuffer())).digest('hex');
